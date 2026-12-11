@@ -403,6 +403,23 @@ func (i *Instance) UpdateHookStatus(status *HookStatus) {
 		if i.GeminiSessionID == "" || geminiSessionHasConversationData(sessionID, i.ProjectPath) {
 			i.bindGeminiSessionFromHook(sessionID, status.Event)
 		}
+	case IsAntigravityTool(i.Tool):
+		if i.hookCwdIsForeign(status.Cwd) {
+			restoreHook()
+			_ = WriteSessionIDLifecycleEvent(SessionIDLifecycleEvent{
+				InstanceID: i.ID, Tool: i.Tool, Action: "reject",
+				Source: hookSource, OldID: i.AntigravitySessionID, Candidate: sessionID,
+				HookEvent: status.Event, Reason: "candidate_cwd_outside_instance_paths",
+			})
+			return
+		}
+		if sessionID == i.AntigravitySessionID {
+			if i.tmuxSession != nil && i.tmuxSession.Exists() {
+				_ = i.tmuxSession.SetEnvironment("ANTIGRAVITY_SESSION_ID", sessionID)
+			}
+			return
+		}
+		i.bindAntigravitySessionFromHook(sessionID, hookSource, status.Event)
 	}
 }
 
@@ -488,6 +505,35 @@ func (i *Instance) bindGeminiSessionFromHook(sessionID, hookEvent string) {
 			slog.String("instance_id", i.ID),
 			slog.String("new_id", sessionID),
 			slog.String("error", err.Error()))
+	}
+}
+
+func (i *Instance) bindAntigravitySessionFromHook(sessionID, hookSource, hookEvent string) {
+	action := "bind"
+	if i.AntigravitySessionID != "" {
+		action = "rebind"
+	}
+	_ = WriteSessionIDLifecycleEvent(SessionIDLifecycleEvent{
+		InstanceID: i.ID, Tool: i.Tool, Action: action,
+		Source: hookSource, OldID: i.AntigravitySessionID, NewID: sessionID,
+		HookEvent: hookEvent,
+	})
+	now := time.Now()
+	i.AntigravitySessionID = sessionID
+	i.AntigravityDetectedAt = now
+	i.antigravitySessionCleared = false
+	i.antigravityForkParentID = ""
+	i.antigravityPendingID = ""
+	i.antigravityPendingAt = time.Time{}
+	i.antigravityBindingPending = false
+	i.hookSessionID = sessionID
+	WriteHookSessionAnchor(i.ID, sessionID)
+
+	if i.tmuxSession != nil && i.tmuxSession.Exists() {
+		_ = i.tmuxSession.SetEnvironment("ANTIGRAVITY_SESSION_ID", sessionID)
+	}
+	if !i.persistAntigravitySessionBinding(sessionID, now) {
+		i.antigravityBindingPending = true
 	}
 }
 
@@ -867,6 +913,11 @@ func (i *Instance) SyncSessionIDsToTmux() {
 		_ = i.tmuxSession.SetEnvironment("COPILOT_SESSION_ID", i.CopilotSessionID)
 	}
 
+	// Sync AntigravitySessionID (effective id covers explicit flags and legacy fallback)
+	if sid := i.EffectiveAgySessionID(); sid != "" && (IsAntigravityTool(i.Tool) || i.AntigravitySessionID != "") {
+		_ = i.tmuxSession.SetEnvironment("ANTIGRAVITY_SESSION_ID", sid)
+	}
+
 	// Custom [tools.*] resume id: re-publish so a restart that still has the
 	// old pane (or a respawn) sees the same id. The agent-deck-owned variable
 	// is written too, so a tool that exposes no env var of its own is still
@@ -920,6 +971,14 @@ func (i *Instance) SyncSessionIDsFromTmux() {
 		i.CopilotSessionID = id
 		if i.CopilotDetectedAt.IsZero() {
 			i.CopilotDetectedAt = time.Now()
+		}
+	}
+
+	if id, err := i.tmuxSession.GetEnvironment("ANTIGRAVITY_SESSION_ID"); err == nil && strings.TrimSpace(id) != "" {
+		i.AntigravitySessionID = strings.TrimSpace(id)
+		i.antigravitySessionCleared = false
+		if i.AntigravityDetectedAt.IsZero() {
+			i.AntigravityDetectedAt = time.Now()
 		}
 	}
 

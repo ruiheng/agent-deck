@@ -198,6 +198,9 @@ type UserConfig struct {
 	// Antigravity defines Google Antigravity CLI integration settings.
 	Antigravity AntigravitySettings `toml:"antigravity,omitempty"`
 
+	// Agy is a legacy read alias for [antigravity] config.
+	Agy AntigravitySettings `toml:"agy,omitempty"`
+
 	// OpenCode defines OpenCode CLI integration settings
 	OpenCode OpenCodeSettings `toml:"opencode,omitempty"`
 
@@ -3011,10 +3014,45 @@ func (c *ClaudeSettings) GetAutoResumeSummary() bool {
 	return *c.AutoResumeSummary
 }
 
-// AntigravitySettings defines Antigravity CLI configuration.
+// AntigravitySettings defines Google Antigravity CLI (`agy`) configuration.
 type AntigravitySettings struct {
 	// Command is an executable, path, or shell command. Defaults to "agy".
 	Command string `toml:"command,omitempty"`
+
+	// EnvFile is a .env file specific to Antigravity sessions (sourced before `agy` runs).
+	// Default: "" (none).
+	EnvFile string `toml:"env_file,omitempty"`
+
+	// HooksEnabled enables global Antigravity CLI hooks (~/.gemini/config/hooks.json)
+	// for real-time status detection and session ID binding. Default: true.
+	HooksEnabled *bool `toml:"hooks_enabled,omitempty"`
+}
+
+// GetHooksEnabled reports whether Antigravity CLI hooks are enabled, defaulting to true.
+func (a AntigravitySettings) GetHooksEnabled() bool {
+	if a.HooksEnabled == nil {
+		return true
+	}
+	return *a.HooksEnabled
+}
+
+// EffectiveAntigravitySettings returns [antigravity] merged over legacy [agy]
+// config fields so pre-v1.16.40 [agy] settings continue to apply.
+func (c *UserConfig) EffectiveAntigravitySettings() AntigravitySettings {
+	if c == nil {
+		return AntigravitySettings{}
+	}
+	eff := c.Agy
+	if c.Antigravity.Command != "" {
+		eff.Command = c.Antigravity.Command
+	}
+	if c.Antigravity.EnvFile != "" {
+		eff.EnvFile = c.Antigravity.EnvFile
+	}
+	if c.Antigravity.HooksEnabled != nil {
+		eff.HooksEnabled = c.Antigravity.HooksEnabled
+	}
+	return eff
 }
 
 // GeminiSettings defines Gemini CLI configuration
@@ -5259,7 +5297,7 @@ func IsAntigravityCompatible(toolName string) bool {
 // antigravityCompatible is IsAntigravityCompatible with the custom-tool lookup
 // passed in (see claudeCompatible).
 func antigravityCompatible(toolName string, toolDef func(string) *ToolDef) bool {
-	if strings.EqualFold(strings.TrimSpace(toolName), "antigravity") {
+	if CanonicalToolName(strings.ToLower(strings.TrimSpace(toolName))) == "antigravity" {
 		return true
 	}
 	if def := toolDef(toolName); def != nil {
@@ -5417,7 +5455,7 @@ func GetToolCommand(toolName string) string {
 		if toolName == "deepseek" {
 			return deepSeekBinary
 		}
-		if toolName == "antigravity" {
+		if toolName == "antigravity" || toolName == "agy" {
 			return "agy"
 		}
 		return toolName
@@ -5431,11 +5469,14 @@ func GetToolCommand(toolName string) string {
 		if config.Gemini.Command != "" {
 			return config.Gemini.Command
 		}
-	case "antigravity":
-		if config.Antigravity.Command != "" {
-			return config.Antigravity.Command
+	case "antigravity", "agy":
+		if cmd := strings.TrimSpace(config.Antigravity.Command); cmd != "" {
+			return cmd
 		}
-		if command := config.Tools["antigravity"].Command; command != "" {
+		if cmd := strings.TrimSpace(config.Agy.Command); cmd != "" {
+			return cmd
+		}
+		if command := strings.TrimSpace(config.Tools["antigravity"].Command); command != "" {
 			return command
 		}
 		return "agy"
