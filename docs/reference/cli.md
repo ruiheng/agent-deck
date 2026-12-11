@@ -14,6 +14,7 @@ For task-oriented examples see the [CLI guide](../../skills/agent-deck/reference
   - [`agent list`](#agent-deck-agent-list)
   - [`agent show`](#agent-deck-agent-show)
 - [`agents`](#agent-deck-agents)
+- [`agy-hooks`](#agent-deck-agy-hooks)
 - [`ask`](#agent-deck-ask)
 - [`browser`](#agent-deck-browser)
 - [`codex-hooks`](#agent-deck-codex-hooks)
@@ -343,6 +344,7 @@ Commands:
   gemini-hooks     Manage Gemini hook integration
   hermes-hooks     Manage Hermes Agent hook integration
   cursor-hooks     Manage Cursor Agent CLI hook integration
+  agy-hooks        Manage Antigravity (agy) CLI hook integration
   tmux-hooks       Manage the window policy hook on the tmux server
   pi-hooks         Manage pi (pi-coding-agent) hook integration
   deepseek         Inspect the DeepSeek Harness (dsh) integration
@@ -422,6 +424,9 @@ Codex Hook Commands:
   cursor-hooks install      Install Cursor hooks
   cursor-hooks uninstall    Remove Cursor hooks
   cursor-hooks status       Show Cursor hooks install status
+  agy-hooks install         Install Antigravity hooks
+  agy-hooks uninstall       Remove Antigravity hooks
+  agy-hooks status          Show Antigravity hooks install status
   tmux-hooks install        Install or refresh the tmux window policy hook
   tmux-hooks uninstall      Remove the tmux window policy hook (only if agent-deck's)
   tmux-hooks status         Show whether the tmux hook slot is agent-deck's
@@ -769,6 +774,19 @@ Options:
     	Output as JSON
   -no-remote
     	Skip remote machines
+```
+
+## agent-deck agy-hooks
+
+```text
+Usage: agent-deck agy-hooks <command>
+
+Manage Antigravity (agy) CLI hook integration.
+
+Commands:
+  install      Install agent-deck Antigravity hooks
+  uninstall    Remove agent-deck Antigravity hooks
+  status       Show Antigravity hooks install status (--json for machine output)
 ```
 
 ## agent-deck ask

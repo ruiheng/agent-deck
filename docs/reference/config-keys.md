@@ -8,8 +8,28 @@ What each key does, defaults and examples: the [config reference](../../skills/a
 
 | Key | Type | Description |
 |-----|------|-------------|
+| `agy` | `AntigravitySettings` | is a legacy read alias for [antigravity] config. |
+| `agy.agent` | `string` | sets the default --agent name passed for new Antigravity sessions. Valid values: any agent name accepted by `agy --agent`. Default: "" (CLI default). |
+| `agy.command` | `string` | is an executable, path, or shell command. Defaults to "agy". |
+| `agy.dangerous_mode` | `bool` | enables --dangerously-skip-permissions by default for Antigravity sessions. Default: false. |
+| `agy.default_model` | `string` | is the default --model passed for new Antigravity sessions when no per-session override is set. Default: "" (CLI default). |
+| `agy.effort` | `string` | sets the default --effort level (low, medium, high, xhigh, max). Default: "" (CLI default). |
+| `agy.env_file` | `string` | is a .env file specific to Antigravity sessions (sourced before `agy` runs). Default: "" (none). |
+| `agy.extra_args` | `[]string` | appends default extra CLI tokens passed when launching `agy`. Valid values: array of CLI argument strings. Default: none (empty). |
+| `agy.hooks_enabled` | `*bool` | enables global Antigravity CLI hooks (~/.gemini/config/hooks.json) for real-time status detection and session ID binding. Default: true. |
+| `agy.mode` | `string` | sets the default --mode (accept-edits, auto, plan). Default: "" (CLI default). |
+| `agy.sandbox` | `bool` | enables Antigravity CLI's native --sandbox terminal restriction flag by default for Antigravity sessions. Valid values: true/false. Default: false. |
 | `antigravity` | `AntigravitySettings` | defines Google Antigravity CLI integration settings. |
+| `antigravity.agent` | `string` | sets the default --agent name passed for new Antigravity sessions. Valid values: any agent name accepted by `agy --agent`. Default: "" (CLI default). |
 | `antigravity.command` | `string` | is an executable, path, or shell command. Defaults to "agy". |
+| `antigravity.dangerous_mode` | `bool` | enables --dangerously-skip-permissions by default for Antigravity sessions. Default: false. |
+| `antigravity.default_model` | `string` | is the default --model passed for new Antigravity sessions when no per-session override is set. Default: "" (CLI default). |
+| `antigravity.effort` | `string` | sets the default --effort level (low, medium, high, xhigh, max). Default: "" (CLI default). |
+| `antigravity.env_file` | `string` | is a .env file specific to Antigravity sessions (sourced before `agy` runs). Default: "" (none). |
+| `antigravity.extra_args` | `[]string` | appends default extra CLI tokens passed when launching `agy`. Valid values: array of CLI argument strings. Default: none (empty). |
+| `antigravity.hooks_enabled` | `*bool` | enables global Antigravity CLI hooks (~/.gemini/config/hooks.json) for real-time status detection and session ID binding. Default: true. |
+| `antigravity.mode` | `string` | sets the default --mode (accept-edits, auto, plan). Default: "" (CLI default). |
+| `antigravity.sandbox` | `bool` | enables Antigravity CLI's native --sandbox terminal restriction flag by default for Antigravity sessions. Valid values: true/false. Default: false. |
 | `ask` | `AskSettings` | holds the `agent-deck ask` switches (docs/ask.md). |
 | `ask.allow_sandboxed` | `bool` | lets sessions that run in a sandbox ask. Default false. |
 | `ask.enabled` | `*bool` | turns `agent-deck ask` on. Default true; false refuses every request and every deliver. |
@@ -342,7 +362,13 @@ What each key does, defaults and examples: the [config reference](../../skills/a
 | `mcps.<name>.transport` | `string` | specifies the MCP transport type: "stdio" (default), "http", or "sse" Only needed when URL is set; defaults to "http" if URL is present |
 | `mcps.<name>.url` | `string` | is the endpoint for HTTP/SSE MCPs (e.g., "http://localhost:8000/mcp") If set, this MCP uses HTTP or SSE transport instead of stdio |
 | `models` | `ModelsSettings` | controls how model and reasoning-effort suggestions are built (#2388) |
-| `models.claude` | `ModelListSettings` | Per-tool overrides (#2664): [models.codex], [models.opencode], ... A custom tool uses the table of the tool it wraps. |
+| `models.agy` | `ModelListSettings` |  |
+| `models.agy.extra` | `[]string` | is shown first, ahead of the probed and built-in models. |
+| `models.agy.list` | `[]string` | replaces the model suggestions entirely: no probed or built-in models. Reasoning efforts may still be probed. |
+| `models.antigravity` | `ModelListSettings` |  |
+| `models.antigravity.extra` | `[]string` | is shown first, ahead of the probed and built-in models. |
+| `models.antigravity.list` | `[]string` | replaces the model suggestions entirely: no probed or built-in models. Reasoning efforts may still be probed. |
+| `models.claude` | `ModelListSettings` | Per-tool overrides (#2664): [models.codex], [models.opencode], [models.antigravity], ... A custom tool uses the table of the tool it wraps. |
 | `models.claude.extra` | `[]string` | is shown first, ahead of the probed and built-in models. |
 | `models.claude.list` | `[]string` | replaces the model suggestions entirely: no probed or built-in models. Reasoning efforts may still be probed. |
 | `models.codex` | `ModelListSettings` |  |
@@ -357,7 +383,7 @@ What each key does, defaults and examples: the [config reference](../../skills/a
 | `models.opencode` | `ModelListSettings` |  |
 | `models.opencode.extra` | `[]string` | is shown first, ahead of the probed and built-in models. |
 | `models.opencode.list` | `[]string` | replaces the model suggestions entirely: no probed or built-in models. Reasoning efforts may still be probed. |
-| `models.probe` | `*bool` | asks installed CLIs that can list their own models (today: `codex debug models`, `opencode models` and `kimi provider list --json`) for their model and effort lists, cached per CLI binary, merged in front of the built-in catalog. Set false to use only the built-in catalog. Default: true |
+| `models.probe` | `*bool` | asks installed CLIs that can list their own models (today: `codex debug models`, `opencode models`, `kimi provider list --json`, and `agy models`) for their model and effort lists, cached per CLI binary, merged in front of the built-in catalog. Set false to use only the built-in catalog. Default: tr… |
 | `muse` | `MuseSettings` | defines Muse Code CLI integration settings |
 | `muse.command` | `string` | overrides the default invocation for Muse sessions. Supports flags (e.g., "muse --provider echo"). Replaces the default "muse --trust-workspace" wholesale, so include --trust-workspace yourself if the override drops it: bare `muse` blocks on the workspace-trust prompt in a fresh directory. |
 | `muse.env_file` | `string` | is a .env file specific to Muse sessions (sourced before the `muse` command runs, like [crush].env_file). Optional. Useful for provider credentials (e.g. a Meta API key): panes do not inherit interactive-shell exports. |

@@ -419,6 +419,15 @@ func (i *Instance) UpdateHookStatus(status *HookStatus) {
 			}
 			return
 		}
+		// Do not clobber an existing pane ANTIGRAVITY_SESSION_ID with an unbacked
+		// hook session_id (e.g. a synthetic or placeholder hook payload).
+		if i.tmuxSession != nil && i.tmuxSession.Exists() {
+			if envID, err := i.tmuxSession.GetEnvironment("ANTIGRAVITY_SESSION_ID"); err == nil {
+				if envID = antigravityValidConversationID(envID); envID != "" && envID != sessionID && !antigravityConversationExistsOnDisk(sessionID) {
+					return
+				}
+			}
+		}
 		i.bindAntigravitySessionFromHook(sessionID, hookSource, status.Event)
 	}
 }
