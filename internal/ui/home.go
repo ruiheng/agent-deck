@@ -7289,7 +7289,7 @@ func (h *Home) handleMainKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 				// never overlaps the render-snapshot copy of the options.
 				var userConfig *session.UserConfig
 				switch yf.Tool {
-				case "gemini", "codex", "hermes", "kimi":
+				case "gemini", "codex", "hermes", "kimi", "antigravity", "agy":
 					userConfig, _ = session.LoadUserConfig()
 				}
 				toggled = inst.ToggleYoloThreadSafe(yf.Tool, userConfig)
@@ -7303,7 +7303,7 @@ func (h *Home) handleMainKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 						return h, h.restartSession(inst)
 					}
 				} else {
-					h.setError(fmt.Errorf("YOLO toggle is for Gemini, Codex and Hermes sessions; '%s' runs %q", yf.Title, yf.Tool))
+					h.setError(fmt.Errorf("YOLO toggle is for Gemini, Codex, Hermes and Antigravity sessions; '%s' runs %q", yf.Title, yf.Tool))
 				}
 			} else {
 				h.explainKeyNeedsSession("YOLO toggle")
@@ -9150,6 +9150,12 @@ func (h *Home) renderSessionItem(
 		if opts := rowFields.HermesOptions(); opts != nil && opts.YoloMode != nil {
 			showYolo = *opts.YoloMode
 		} else if cfg, _ := session.LoadUserConfig(); cfg != nil && cfg.Hermes.YoloMode {
+			showYolo = true
+		}
+	} else if session.IsAntigravityTool(instTool) {
+		if opts := inst.GetAgyOptions(); opts != nil {
+			showYolo = opts.DangerousMode
+		} else if cfg, _ := session.LoadUserConfig(); cfg != nil && cfg.EffectiveAntigravitySettings().DangerousMode {
 			showYolo = true
 		}
 	}

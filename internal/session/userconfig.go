@@ -3185,6 +3185,34 @@ type AntigravitySettings struct {
 	// Default: "" (none).
 	EnvFile string `toml:"env_file,omitempty"`
 
+	// DefaultModel is the default --model passed for new Antigravity sessions when no
+	// per-session override is set. Default: "" (CLI default).
+	DefaultModel string `toml:"default_model,omitempty"`
+
+	// Effort sets the default --effort level (low, medium, high, xhigh, max).
+	// Default: "" (CLI default).
+	Effort string `toml:"effort,omitempty"`
+
+	// Mode sets the default --mode (accept-edits, auto, plan).
+	// Default: "" (CLI default).
+	Mode string `toml:"mode,omitempty"`
+
+	// DangerousMode enables --dangerously-skip-permissions by default for
+	// Antigravity sessions. Default: false.
+	DangerousMode bool `toml:"dangerous_mode,omitempty"`
+
+	// Sandbox enables Antigravity CLI's native --sandbox terminal restriction
+	// flag by default for Antigravity sessions. Valid values: true/false. Default: false.
+	Sandbox bool `toml:"sandbox,omitempty"`
+
+	// Agent sets the default --agent name passed for new Antigravity sessions.
+	// Valid values: any agent name accepted by `agy --agent`. Default: "" (CLI default).
+	Agent string `toml:"agent,omitempty"`
+
+	// ExtraArgs appends default extra CLI tokens passed when launching `agy`.
+	// Valid values: array of CLI argument strings. Default: none (empty).
+	ExtraArgs []string `toml:"extra_args,omitempty"`
+
 	// HooksEnabled enables global Antigravity CLI hooks (~/.gemini/config/hooks.json)
 	// for real-time status detection and session ID binding. Default: true.
 	HooksEnabled *bool `toml:"hooks_enabled,omitempty"`
@@ -3213,6 +3241,27 @@ func (c *UserConfig) EffectiveAntigravitySettings() AntigravitySettings {
 	}
 	if c.Antigravity.EnvFile != "" {
 		eff.EnvFile = c.Antigravity.EnvFile
+	}
+	if c.Antigravity.DefaultModel != "" {
+		eff.DefaultModel = c.Antigravity.DefaultModel
+	}
+	if c.Antigravity.Effort != "" {
+		eff.Effort = c.Antigravity.Effort
+	}
+	if c.Antigravity.Mode != "" {
+		eff.Mode = c.Antigravity.Mode
+	}
+	if c.Antigravity.DangerousMode {
+		eff.DangerousMode = true
+	}
+	if c.Antigravity.Sandbox {
+		eff.Sandbox = true
+	}
+	if c.Antigravity.Agent != "" {
+		eff.Agent = c.Antigravity.Agent
+	}
+	if len(c.Antigravity.ExtraArgs) > 0 {
+		eff.ExtraArgs = c.Antigravity.ExtraArgs
 	}
 	if c.Antigravity.HooksEnabled != nil {
 		eff.HooksEnabled = c.Antigravity.HooksEnabled
@@ -3273,20 +3322,22 @@ type OpenCodeSettings struct {
 // `launch -capabilities` and reasoning-effort validation.
 type ModelsSettings struct {
 	// Probe asks installed CLIs that can list their own models (today:
-	// `codex debug models`, `opencode models` and `kimi provider list --json`)
-	// for their model and effort lists, cached per CLI binary, merged in front
-	// of the built-in catalog.
+	// `codex debug models`, `opencode models`, `kimi provider list --json`,
+	// and `agy models`) for their model and effort lists, cached per CLI binary,
+	// merged in front of the built-in catalog.
 	// Set false to use only the built-in catalog.
 	// Default: true
 	Probe *bool `toml:"probe,omitempty"`
 
-	// Per-tool overrides (#2664): [models.codex], [models.opencode], ...
+	// Per-tool overrides (#2664): [models.codex], [models.opencode], [models.antigravity], ...
 	// A custom tool uses the table of the tool it wraps.
-	Claude   ModelListSettings `toml:"claude,omitempty"`
-	Codex    ModelListSettings `toml:"codex,omitempty"`
-	Gemini   ModelListSettings `toml:"gemini,omitempty"`
-	OpenCode ModelListSettings `toml:"opencode,omitempty"`
-	Kimi     ModelListSettings `toml:"kimi,omitempty"`
+	Claude      ModelListSettings `toml:"claude,omitempty"`
+	Codex       ModelListSettings `toml:"codex,omitempty"`
+	Gemini      ModelListSettings `toml:"gemini,omitempty"`
+	OpenCode    ModelListSettings `toml:"opencode,omitempty"`
+	Kimi        ModelListSettings `toml:"kimi,omitempty"`
+	Antigravity ModelListSettings `toml:"antigravity,omitempty"`
+	Agy         ModelListSettings `toml:"agy,omitempty"`
 }
 
 // ModelListSettings pins or extends one tool's model suggestions.
@@ -3299,7 +3350,7 @@ type ModelListSettings struct {
 }
 
 // ForTool returns the override table for a tool kind ("claude", "codex",
-// "gemini", "opencode", "kimi"); other kinds have none.
+// "gemini", "opencode", "kimi", "antigravity", or legacy "agy"); other kinds have none.
 func (m ModelsSettings) ForTool(kind string) ModelListSettings {
 	switch kind {
 	case "claude":
@@ -3312,6 +3363,15 @@ func (m ModelsSettings) ForTool(kind string) ModelListSettings {
 		return m.OpenCode
 	case "kimi":
 		return m.Kimi
+	case "antigravity", "agy":
+		merged := m.Agy
+		if len(m.Antigravity.List) > 0 {
+			merged.List = m.Antigravity.List
+		}
+		if len(m.Antigravity.Extra) > 0 {
+			merged.Extra = m.Antigravity.Extra
+		}
+		return merged
 	}
 	return ModelListSettings{}
 }

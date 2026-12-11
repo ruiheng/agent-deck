@@ -37,7 +37,7 @@ func (i *Instance) LaunchModelIDFor(tool string) string {
 		}
 	case tool == "gemini":
 		return strings.TrimSpace(i.GeminiModel)
-	case tool == "antigravity":
+	case IsAntigravityTool(tool):
 		return strings.TrimSpace(i.AntigravityLaunchModel())
 	case tool == "opencode":
 		if opts := i.GetOpenCodeOptions(); opts != nil {
@@ -82,8 +82,13 @@ func (i *Instance) LaunchModelIDWith(f DisplayFields) string {
 		}
 	case tool == "gemini":
 		return strings.TrimSpace(f.GeminiModel)
-	case tool == "antigravity":
-		return strings.TrimSpace(antigravityLaunchModelFrom(antigravityCommandFor(f.Command)))
+	case IsAntigravityTool(tool):
+		if model := strings.TrimSpace(antigravityLaunchModelFrom(antigravityCommandFor(f.Command))); model != "" {
+			return model
+		}
+		if opts, err := UnmarshalAgyOptions(f.ToolOptionsJSON); err == nil && opts != nil {
+			return strings.TrimSpace(opts.Model)
+		}
 	case tool == "opencode":
 		if opts, err := UnmarshalOpenCodeOptions(f.ToolOptionsJSON); err == nil && opts != nil {
 			return strings.TrimSpace(opts.Model)

@@ -9,7 +9,7 @@ package session
 // Kimi: always-ask). It reports whether tool has the toggle.
 func (i *Instance) ToggleYoloThreadSafe(tool string, cfg *UserConfig) bool {
 	switch tool {
-	case "gemini", "codex", "hermes", "kimi":
+	case "gemini", "codex", "hermes", "kimi", "antigravity", "agy":
 	default:
 		return false
 	}
@@ -79,5 +79,19 @@ func toggleYoloLocked(i *Instance, tool string, cfg *UserConfig) {
 			opts.PermissionMode = KimiPermissionAlwaysAsk
 		}
 		_ = i.SetKimiOptions(opts)
+
+	case "antigravity", "agy":
+		currentDangerous := false
+		opts := i.GetAgyOptions()
+		if opts != nil {
+			currentDangerous = opts.DangerousMode
+		} else if cfg != nil {
+			currentDangerous = cfg.EffectiveAntigravitySettings().DangerousMode
+		}
+		if opts == nil {
+			opts = NewAgyOptions(cfg)
+		}
+		opts.DangerousMode = !currentDangerous
+		_ = i.SetAgyOptions(opts)
 	}
 }

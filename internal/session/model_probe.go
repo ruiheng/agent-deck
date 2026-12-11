@@ -92,8 +92,17 @@ var kimiModelProber = modelProber{
 	dir: modelProbeHomeDir, env: kimiProbeEnv,
 }
 
+// agyModelProber asks `agy models`, which boots Antigravity's local language
+// server to fetch the user's available models (~1-2s cold, so 5s timeout).
+// Runs from the home directory so the cache stays per binary.
+var agyModelProber = modelProber{
+	name: "antigravity", binary: agyProbeBinary, args: []string{"models"}, parse: parseAgyModels,
+	timeout: 5 * time.Second, dir: modelProbeHomeDir,
+	env: func() []string { return probeEnvFromCommand(GetAgyCommand()) },
+}
+
 // modelProbers lists the tools that can answer.
-var modelProbers = []modelProber{codexModelProber, openCodeModelProber, kimiModelProber}
+var modelProbers = []modelProber{codexModelProber, openCodeModelProber, kimiModelProber, agyModelProber}
 
 // modelProberFor returns the prober for a tool kind. A switch, not a map
 // lookup, so the returned prober never carries the caller's string.
@@ -105,6 +114,8 @@ func modelProberFor(kind string) (modelProber, bool) {
 		return openCodeModelProber, true
 	case "kimi":
 		return kimiModelProber, true
+	case "antigravity", "agy":
+		return agyModelProber, true
 	}
 	return modelProber{}, false
 }
@@ -123,6 +134,11 @@ func openCodeProbeBinary() string {
 // kimiProbeBinary is the executable of the configured [kimi] command.
 func kimiProbeBinary() string {
 	return probeBinaryFromCommand(GetToolCommand("kimi"), "kimi")
+}
+
+// agyProbeBinary is the executable of the configured [antigravity] command.
+func agyProbeBinary() string {
+	return probeBinaryFromCommand(GetAgyCommand(), defaultAgyCommand)
 }
 
 func kimiProbeEnv() []string {
@@ -628,6 +644,56 @@ func parseKimiProviderList(data []byte) (*ModelProbeResult, error) {
 		result.Models = append(result.Models, id)
 	}
 	sort.Strings(result.Models)
+	return result, nil
+}
+
+var ansiCSIPattern = regexp.MustCompile("\x1b\\[[0-9;?]*[ -/]*[@-~]")
+
+// parseAgyModels parses `agy models` stdout (`<model-id>  <Display Label>`,
+// prefixed by `\r` spinner frames). Rejects unrecognized lines strictly so
+// CLI updates or warnings fall back cleanly to the static catalog.
+func parseAgyModels(data []byte) (*ModelProbeResult, error) {
+	result := &ModelProbeResult{}
+	for _, rawLine := range strings.Split(string(data), "\n") {
+		line := strings.TrimRight(rawLine, "\r")
+		if idx := strings.LastIndexByte(line, '\r'); idx >= 0 {
+			line = line[idx+1:]
+		}
+		line = ansiCSIPattern.ReplaceAllString(line, "")
+		line = strings.TrimSpace(line)
+		if line == "" || (strings.HasSuffix(line, "...") && strings.Contains(line, "Fetching")) {
+			continue
+		}
+
+		var id string
+		var hasLabel bool
+		if tabIdx := strings.IndexByte(line, '\t'); tabIdx >= 0 {
+			id = strings.TrimSpace(line[:tabIdx])
+			hasLabel = strings.TrimSpace(line[tabIdx+1:]) != ""
+		} else if sepIdx := strings.Index(line, "  "); sepIdx >= 0 {
+			id = strings.TrimSpace(line[:sepIdx])
+			hasLabel = strings.TrimSpace(line[sepIdx+2:]) != ""
+		} else {
+			id = line
+		}
+
+		if id == "" || !probeIDPattern.MatchString(id) {
+			return nil, fmt.Errorf("parse agy models: unexpected line %q", truncateProbeLine(line))
+		}
+		if !hasLabel && !strings.ContainsAny(id, "-/.") {
+			return nil, fmt.Errorf("parse agy models: unexpected bare word %q", truncateProbeLine(line))
+		}
+		switch strings.ToLower(id) {
+		case "id", "model", "models", "name", "slug":
+			return nil, fmt.Errorf("parse agy models: unexpected header %q", truncateProbeLine(line))
+		}
+		if !slices.Contains(result.Models, id) {
+			result.Models = append(result.Models, id)
+		}
+	}
+	if len(result.Models) == 0 {
+		return nil, errors.New("parse agy models: no models")
+	}
 	return result, nil
 }
 
