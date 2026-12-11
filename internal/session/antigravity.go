@@ -584,16 +584,34 @@ func (i *Instance) buildAntigravityResumeCommand() string {
 	sessionID := strings.TrimSpace(i.AntigravitySessionID)
 	wrapper := strings.TrimSpace(i.Wrapper)
 	i.mu.RUnlock()
-	if sessionID == "" || antigravityHasSessionSelector(command, wrapper) {
+
+	opaqueWrapper := wrapper != "" && !strings.Contains(wrapper, wrapperPlaceholder)
+	if opaqueWrapper {
 		return command
 	}
-	normalized, err := normalizeToolSessionID(FieldAntigravitySessionID, sessionID)
-	if err != nil || normalized == "" {
+
+	var opts *AgyOptions
+	if antigravityBareLauncher(command) {
+		opts = i.GetAgyOptions()
+		if opts == nil {
+			userConfig, _ := LoadUserConfig()
+			opts = NewAgyOptions(userConfig)
+		}
+		command += i.agyOptionFlagsFor(command, opts)
+	}
+
+	if antigravityHasSessionSelector(command, wrapper) {
 		return command
 	}
-	resume := command + " --conversation " + shellescape.Quote(normalized)
-	if wrapper == "" || strings.Contains(wrapper, wrapperPlaceholder) {
-		return resume
+	if sessionID != "" {
+		normalized, err := normalizeToolSessionID(FieldAntigravitySessionID, sessionID)
+		if err != nil || normalized == "" {
+			return command
+		}
+		return command + " --conversation " + shellescape.Quote(normalized)
+	}
+	if opts != nil && strings.TrimSpace(opts.SessionMode) == "continue" && antigravityBareLauncher(command) {
+		return command + " --continue"
 	}
 	return command
 }

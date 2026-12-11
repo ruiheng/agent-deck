@@ -28,7 +28,7 @@ func (i *Instance) LaunchModelID() string {
 		}
 	case i.Tool == "gemini":
 		return strings.TrimSpace(i.GeminiModel)
-	case i.Tool == "antigravity":
+	case IsAntigravityTool(i.Tool):
 		return strings.TrimSpace(i.AntigravityLaunchModel())
 	case i.Tool == "opencode":
 		if opts := i.GetOpenCodeOptions(); opts != nil {

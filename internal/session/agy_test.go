@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -179,5 +180,115 @@ func TestAgyUpdateStatus_BusyPaneOverridesWaitingHookUntilIdle(t *testing.T) {
 	}
 	if got := idleInst.GetStatusThreadSafe(); got != StatusWaiting {
 		t.Fatalf("idle agy pane with waiting hook = %s, want waiting", got)
+	}
+}
+
+func TestBuildAntigravityResumeCommand_OptionsAndConfigDefaults(t *testing.T) {
+	for _, section := range []string{"antigravity", "agy"} {
+		t.Run(section, func(t *testing.T) {
+			home := t.TempDir()
+			t.Setenv("HOME", home)
+			t.Setenv("AGENTDECK_PROFILE", "agy-opts-test")
+			ClearUserConfigCache()
+			t.Cleanup(ClearUserConfigCache)
+
+			cfgDir := filepath.Join(home, ".agent-deck")
+			if err := os.MkdirAll(cfgDir, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			cfgTOML := "\n[" + section + "]\n" + `
+default_model = "gemini-2.5-pro"
+effort = "high"
+mode = "plan"
+dangerous_mode = true
+sandbox = true
+agent = "architect"
+extra_args = ["--remote-control", "--project", "my proj"]
+`
+			if err := os.WriteFile(filepath.Join(cfgDir, "config.toml"), []byte(cfgTOML), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			ClearUserConfigCache()
+
+			userCfg, err := LoadUserConfig()
+			if err != nil {
+				t.Fatalf("LoadUserConfig: %v", err)
+			}
+			defaults := NewAgyOptions(userCfg)
+			if !defaults.Sandbox || defaults.Agent != "architect" || defaults.Mode != "plan" || !defaults.DangerousMode {
+				t.Fatalf("NewAgyOptions defaults mismatch: %+v", defaults)
+			}
+
+			inst := NewInstanceWithTool("agy-ext", t.TempDir(), "antigravity")
+			inst.ParentProjectPath = "/parent/dir one"
+			inst.AdditionalPaths = []string{"/extra/repo two"}
+			if err := inst.SetAgyOptions(&AgyOptions{
+				SessionMode:   "new",
+				Mode:          "accept-edits",
+				DangerousMode: true,
+				Sandbox:       true,
+				Agent:         "reviewer",
+				ExtraArgs:     []string{"--remote-control", "--project", "my proj"},
+			}); err != nil {
+				t.Fatalf("SetAgyOptions: %v", err)
+			}
+
+			cmd := inst.buildAntigravityResumeCommand()
+			for _, want := range []string{
+				"--model gemini-2.5-pro",
+				"--effort high",
+				"--mode accept-edits",
+				"--agent reviewer",
+				"--dangerously-skip-permissions",
+				"--sandbox",
+				"--add-dir '/parent/dir one'",
+				"--add-dir '/extra/repo two'",
+				"--remote-control",
+				"--project 'my proj'",
+			} {
+				if !strings.Contains(cmd, want) {
+					t.Errorf("command missing %q, got:\n%s", want, cmd)
+				}
+			}
+
+			// Explicit --model on i.Command (via ApplyLaunchModel) must not be duplicated.
+			if err := inst.ApplyLaunchModel("gemini-4-hydrogen-high"); err != nil {
+				t.Fatalf("ApplyLaunchModel: %v", err)
+			}
+			cmdWithModel := inst.buildAntigravityResumeCommand()
+			if count := strings.Count(cmdWithModel, "--model"); count != 1 {
+				t.Fatalf("expected exactly 1 --model flag, got %d in %q", count, cmdWithModel)
+			}
+
+			// Continue mode emits --continue while unbound, switching to --conversation once bound.
+			instContinue := NewInstanceWithTool("agy-cont", t.TempDir(), "antigravity")
+			if err := instContinue.SetAgyOptions(&AgyOptions{SessionMode: "continue"}); err != nil {
+				t.Fatalf("SetAgyOptions continue: %v", err)
+			}
+			contCmd := instContinue.buildAntigravityResumeCommand()
+			if !strings.Contains(contCmd, " --continue") {
+				t.Fatalf("continue mode expected --continue when unbound, got: %q", contCmd)
+			}
+			instContinue.AntigravitySessionID = "conv-bound-123"
+			reboundCmd := instContinue.buildAntigravityResumeCommand()
+			if !strings.Contains(reboundCmd, "--conversation conv-bound-123") || strings.Contains(reboundCmd, "--continue") {
+				t.Fatalf("bound continue mode should switch to --conversation conv-bound-123 without --continue, got: %q", reboundCmd)
+			}
+		})
+	}
+}
+
+func TestIsValidAgyConversationID(t *testing.T) {
+	valid := []string{"aafbb74d-9089-4066-9102-f9df37ff2809", "conv_123.abc"}
+	for _, id := range valid {
+		if !IsValidAgyConversationID(id) {
+			t.Errorf("IsValidAgyConversationID(%q) = false, want true", id)
+		}
+	}
+	invalid := []string{"", "   ", "bad id", "bad;rm", "quote'id", strings.Repeat("a", 129)}
+	for _, id := range invalid {
+		if IsValidAgyConversationID(id) {
+			t.Errorf("IsValidAgyConversationID(%q) = true, want false", id)
+		}
 	}
 }

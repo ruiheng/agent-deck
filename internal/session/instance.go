@@ -1771,7 +1771,13 @@ func (i *Instance) Start() (startErr error) {
 				slog.String("reason", "fork_awaiting_start"))
 			break
 		}
-		command = i.buildAntigravityLaunchCommand(i.buildAntigravityResumeCommand())
+		if i.StartupQuery != "" {
+			cmd, _ := i.buildAntigravityCommandWithPrompt(i.StartupQuery)
+			i.StartupQuery = ""
+			command = i.buildAntigravityLaunchCommand(cmd)
+		} else {
+			command = i.buildAntigravityLaunchCommand(i.buildAntigravityResumeCommand())
+		}
 	case i.Tool == "copilot":
 		command = buildCopilotCommand(i)
 		// Record start time for session ID detection (Unix millis)

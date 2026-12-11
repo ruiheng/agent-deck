@@ -26,12 +26,22 @@ func (i *Instance) applyAntigravityModel(model string) error {
 		return err
 	}
 	i.Command = base + " --model " + shellescape.Quote(model)
+	if opts := i.GetAgyOptions(); opts != nil {
+		opts.Model = model
+		_ = i.SetAgyOptions(opts)
+	}
 	return nil
 }
 
 // clearAntigravityModel removes --model from the launch command, so agy falls
 // back to the model chosen in its own /model menu.
 func (i *Instance) clearAntigravityModel() error {
+	if opts := i.GetAgyOptions(); opts != nil && opts.Model != "" {
+		opts.Model = ""
+		if err := i.SetAgyOptions(opts); err != nil {
+			return err
+		}
+	}
 	if strings.TrimSpace(i.Command) == "" {
 		return nil
 	}
@@ -44,26 +54,30 @@ func (i *Instance) clearAntigravityModel() error {
 }
 
 // AntigravityLaunchModel returns the --model value of the session's launch
-// command, or "" when none is set.
+// command or AgyOptions, or "" when none is set.
 func (i *Instance) AntigravityLaunchModel() string {
-	if i == nil || i.Tool != "antigravity" {
+	if i == nil || !IsAntigravityTool(i.Tool) {
 		return ""
 	}
-	tokens, ok := shellwords.Split(strings.TrimSpace(i.antigravityCommand()))
-	if !ok {
-		return ""
-	}
-	model := ""
-	for idx := 0; idx < len(tokens); idx++ {
-		switch tok := tokens[idx]; {
-		case tok == "--model" && idx+1 < len(tokens):
-			model = tokens[idx+1]
-			idx++
-		case strings.HasPrefix(tok, "--model="):
-			model = strings.TrimPrefix(tok, "--model=")
+	if tokens, ok := shellwords.Split(strings.TrimSpace(i.antigravityCommand())); ok {
+		model := ""
+		for idx := 0; idx < len(tokens); idx++ {
+			switch tok := tokens[idx]; {
+			case tok == "--model" && idx+1 < len(tokens):
+				model = tokens[idx+1]
+				idx++
+			case strings.HasPrefix(tok, "--model="):
+				model = strings.TrimPrefix(tok, "--model=")
+			}
+		}
+		if model != "" {
+			return model
 		}
 	}
-	return model
+	if opts := i.GetAgyOptions(); opts != nil {
+		return strings.TrimSpace(opts.Model)
+	}
+	return ""
 }
 
 func validateAntigravityModel(model string) error {

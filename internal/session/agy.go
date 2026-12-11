@@ -4,7 +4,13 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"al.essio.dev/pkg/shellescape"
+
+	"github.com/asheshgoplani/agent-deck/internal/shellwords"
 )
+
+const defaultAgyCommand = "agy"
 
 // IsAntigravityTool reports whether tool is the built-in Antigravity CLI tool
 // ("antigravity" or legacy "agy" alias).
@@ -59,6 +65,32 @@ func GetAgyHooksPath() string {
 	return filepath.Join(GetAgyConfigDir(), "hooks.json")
 }
 
+// GetAgyOptions returns Antigravity-specific options from ToolOptionsJSON, or nil if unset.
+func (i *Instance) GetAgyOptions() *AgyOptions {
+	if len(i.ToolOptionsJSON) == 0 {
+		return nil
+	}
+	opts, err := UnmarshalAgyOptions(i.ToolOptionsJSON)
+	if err != nil {
+		return nil
+	}
+	return opts
+}
+
+// SetAgyOptions stores Antigravity-specific options into ToolOptionsJSON.
+func (i *Instance) SetAgyOptions(opts *AgyOptions) error {
+	if opts == nil {
+		i.ToolOptionsJSON = nil
+		return nil
+	}
+	data, err := MarshalToolOptions(opts)
+	if err != nil {
+		return err
+	}
+	i.ToolOptionsJSON = data
+	return nil
+}
+
 // EffectiveAgySessionID returns the bound Antigravity conversation ID for this
 // instance, preferring AntigravitySessionID (and explicit --conversation flags)
 // and falling back to legacy custom-tool GenericSessionID.
@@ -70,4 +102,107 @@ func (i *Instance) EffectiveAgySessionID() string {
 		return id
 	}
 	return strings.TrimSpace(i.GenericSessionID)
+}
+
+// IsValidAgyConversationID reports whether id is a well-formed Antigravity
+// conversation identifier safe to pass directly to `--conversation <id>`.
+// Accepts 1..128 characters from `[a-zA-Z0-9._-]`.
+func IsValidAgyConversationID(id string) bool {
+	trimmed := strings.TrimSpace(id)
+	if trimmed == "" || len(trimmed) > 128 {
+		return false
+	}
+	for _, r := range trimmed {
+		isAlphaNum := (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9')
+		if !isAlphaNum && r != '.' && r != '_' && r != '-' {
+			return false
+		}
+	}
+	return true
+}
+
+func antigravityTokensHaveFlag(tokens []string, flag string) bool {
+	prefix := flag + "="
+	for _, tok := range tokens {
+		if tok == flag || strings.HasPrefix(tok, prefix) {
+			return true
+		}
+	}
+	return false
+}
+
+// agyOptionFlagsFor formats Antigravity CLI flags from per-session AgyOptions
+// and [antigravity] config defaults, omitting any flag already explicitly
+// present in baseCommand.
+func (i *Instance) agyOptionFlagsFor(baseCommand string, opts *AgyOptions) string {
+	tokens, _ := shellwords.Split(baseCommand)
+
+	var model, effort, mode, agent string
+	var dangerous, sandbox bool
+	var extraArgs []string
+	if opts != nil {
+		model = strings.TrimSpace(opts.Model)
+		effort = strings.TrimSpace(opts.Effort)
+		mode = strings.TrimSpace(opts.Mode)
+		agent = strings.TrimSpace(opts.Agent)
+		dangerous = opts.DangerousMode
+		sandbox = opts.Sandbox
+		extraArgs = opts.ExtraArgs
+	}
+	if model == "" || effort == "" {
+		if userConfig, err := LoadUserConfig(); err == nil && userConfig != nil {
+			eff := userConfig.EffectiveAntigravitySettings()
+			if model == "" {
+				model = strings.TrimSpace(eff.DefaultModel)
+			}
+			if effort == "" {
+				effort = strings.TrimSpace(eff.Effort)
+			}
+		}
+	}
+
+	var b strings.Builder
+	if model != "" && !antigravityTokensHaveFlag(tokens, "--model") {
+		b.WriteString(" --model ")
+		b.WriteString(shellescape.Quote(model))
+	}
+	if effort != "" && !antigravityTokensHaveFlag(tokens, "--effort") {
+		b.WriteString(" --effort ")
+		b.WriteString(shellescape.Quote(effort))
+	}
+	if mode != "" && !antigravityTokensHaveFlag(tokens, "--mode") {
+		b.WriteString(" --mode ")
+		b.WriteString(shellescape.Quote(mode))
+	}
+	if agent != "" && !antigravityTokensHaveFlag(tokens, "--agent") {
+		b.WriteString(" --agent ")
+		b.WriteString(shellescape.Quote(agent))
+	}
+	if dangerous && !antigravityTokensHaveFlag(tokens, "--dangerously-skip-permissions") {
+		b.WriteString(" --dangerously-skip-permissions")
+	}
+	if sandbox && !antigravityTokensHaveFlag(tokens, "--sandbox") {
+		b.WriteString(" --sandbox")
+	}
+	if i != nil {
+		if parentDir := strings.TrimSpace(i.ParentProjectPath); parentDir != "" && parentDir != i.ProjectPath &&
+			!antigravityHasAddDir(baseCommand, parentDir) {
+			b.WriteString(" --add-dir ")
+			b.WriteString(shellescape.Quote(parentDir))
+		}
+		for _, addPath := range i.AdditionalPaths {
+			if trimmedPath := strings.TrimSpace(addPath); trimmedPath != "" &&
+				!antigravityHasAddDir(baseCommand, trimmedPath) {
+				b.WriteString(" --add-dir ")
+				b.WriteString(shellescape.Quote(trimmedPath))
+			}
+		}
+	}
+	for _, arg := range extraArgs {
+		if trimmedArg := strings.TrimSpace(arg); trimmedArg != "" {
+			b.WriteString(" ")
+			b.WriteString(shellescape.Quote(trimmedArg))
+		}
+	}
+	return b.String()
 }
