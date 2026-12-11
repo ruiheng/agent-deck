@@ -95,7 +95,8 @@ func stripAntigravityClearFromToolData(td json.RawMessage) json.RawMessage {
 }
 
 // ReadAntigravitySessionIDFromToolData returns the recorded Antigravity CLI
-// conversation id, or "" if none is stored.
+// conversation id, or "" if none is stored. Falls back to legacy agy_session_id
+// when antigravity_session_id is absent so pre-v1.16.41 state rows migrate cleanly.
 func ReadAntigravitySessionIDFromToolData(td json.RawMessage) string {
 	if len(td) == 0 {
 		return ""
@@ -104,11 +105,20 @@ func ReadAntigravitySessionIDFromToolData(td json.RawMessage) string {
 	if err := json.Unmarshal(td, &m); err != nil {
 		return ""
 	}
-	var id string
-	if err := json.Unmarshal(m[toolDataAntigravitySessionIDKey], &id); err != nil {
-		return ""
+	if raw, ok := m[toolDataAntigravitySessionIDKey]; ok {
+		var id string
+		if err := json.Unmarshal(raw, &id); err != nil {
+			return ""
+		}
+		return strings.TrimSpace(id)
 	}
-	return strings.TrimSpace(id)
+	if raw, ok := m["agy_session_id"]; ok {
+		var id string
+		if err := json.Unmarshal(raw, &id); err == nil {
+			return strings.TrimSpace(id)
+		}
+	}
+	return ""
 }
 
 // ReadAntigravityDetectedAtFromToolData returns when the Antigravity
@@ -118,12 +128,19 @@ func ReadAntigravityDetectedAtFromToolData(td json.RawMessage) time.Time {
 		return time.Time{}
 	}
 	var blob struct {
-		At int64 `json:"antigravity_detected_at"`
+		At       int64 `json:"antigravity_detected_at"`
+		LegacyAt int64 `json:"agy_detected_at"`
 	}
-	if json.Unmarshal(td, &blob) != nil || blob.At == 0 {
+	if json.Unmarshal(td, &blob) != nil {
 		return time.Time{}
 	}
-	return time.Unix(blob.At, 0).UTC()
+	if blob.At != 0 {
+		return time.Unix(blob.At, 0).UTC()
+	}
+	if blob.LegacyAt != 0 {
+		return time.Unix(blob.LegacyAt, 0).UTC()
+	}
+	return time.Time{}
 }
 
 // applyAntigravityForkParent records the conversation a forked child

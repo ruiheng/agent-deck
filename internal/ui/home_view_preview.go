@@ -478,6 +478,13 @@ func (h *Home) renderLaunchingState(inst *session.Instance, width int, startTime
 		} else {
 			toolDesc = "Starting Cursor Agent..."
 		}
+	case "antigravity", "agy":
+		toolName = "Antigravity"
+		if isResuming {
+			toolDesc = "Resuming Antigravity session..."
+		} else {
+			toolDesc = "Starting Antigravity..."
+		}
 	default:
 		toolName = "Shell"
 		if isResuming {
@@ -758,6 +765,9 @@ func (h *Home) renderSessionInfoCard(inst *session.Instance, width, height int) 
 	}
 	if sessionID == "" {
 		sessionID = card.OpenCodeSessionID
+	}
+	if sessionID == "" {
+		sessionID = inst.EffectiveAgySessionID()
 	}
 	if sessionID == "" && ok {
 		sessionID = inst.GenericSessionIDWith(card) // scope from the copy (#3639)
@@ -1426,6 +1436,45 @@ func (h *Home) renderPreviewPane(width, height int) string {
 		renderSimpleMCPLine(&b, mcpInfo, width)
 	}
 
+	// Antigravity (agy) CLI — bound conversation ID & launch model
+	if session.IsAntigravityTool(selected.Tool) {
+		agyHeader := renderSectionDivider("Antigravity", width-4)
+		b.WriteString(agyHeader)
+		b.WriteString("\n")
+
+		labelStyle := lipgloss.NewStyle().Foreground(ColorText)
+		valueStyle := lipgloss.NewStyle().Foreground(ColorText)
+		if agyCID := selected.EffectiveAgySessionID(); agyCID != "" {
+			statusText, statusStyle := connectionStatusLine(selected.IsArchived(), selectedStatus)
+			b.WriteString(labelStyle.Render("Status:  "))
+			b.WriteString(statusStyle.Render(statusText))
+			b.WriteString("\n")
+
+			b.WriteString(labelStyle.Render("Session: "))
+			b.WriteString(valueStyle.Render(agyCID))
+			b.WriteString("\n")
+			renderLaunchModelInfoLines(&b, selected)
+
+			if !selected.AntigravityDetectedAt.IsZero() {
+				detectedAgo := formatRelativeTime(selected.AntigravityDetectedAt)
+				dimStyle := lipgloss.NewStyle().Foreground(ColorText).Italic(true)
+				b.WriteString(labelStyle.Render("Detected:"))
+				b.WriteString(dimStyle.Render(" " + detectedAgo))
+				b.WriteString("\n")
+			}
+
+			if selected.CanFork() {
+				h.renderForkHintLine(&b)
+			}
+		} else {
+			statusStyle := lipgloss.NewStyle().Foreground(ColorText)
+			b.WriteString(labelStyle.Render("Status:  "))
+			b.WriteString(statusStyle.Render("○ Not connected"))
+			b.WriteString("\n")
+			renderLaunchModelInfoLines(&b, selected)
+		}
+	}
+
 	// OpenCode-specific info (session ID)
 	if session.CanonicalToolName(sf.Tool) == "opencode" {
 		opencodeHeader := renderSectionDivider("OpenCode", width-4)
@@ -1503,8 +1552,9 @@ func (h *Home) renderPreviewPane(width, height int) string {
 	}
 
 	// Custom tool info (tools defined in config.toml that aren't built-in)
-	if !session.IsClaudeCompatible(sf.Tool) && sf.Tool != "gemini" && sf.Tool != "opencode" &&
-		sf.Tool != "codex" {
+	if !session.IsClaudeCompatible(sf.Tool) && sf.Tool != "gemini" &&
+		session.CanonicalToolName(sf.Tool) != "opencode" &&
+		sf.Tool != "codex" && !session.IsAntigravityTool(sf.Tool) {
 		if toolDef := session.GetToolDef(sf.Tool); toolDef != nil {
 			toolName := sf.Tool
 			if toolDef.Icon != "" {
