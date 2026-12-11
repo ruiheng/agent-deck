@@ -10,7 +10,7 @@ Agent Deck works with any terminal-based AI tool:
 |------|-----------|-------------------|
 | **Claude Code** | `claude` | Full (status, MCP, fork, resume) |
 | **Gemini CLI** | `gemini` | Full (status, MCP, resume) |
-| **Antigravity CLI** (`agy`) | `antigravity` | Launch, terminal status detection, organization, resume, fork |
+| **Antigravity CLI** (`agy`) | `antigravity` | Status detection (hook + live pane), launch options, resume, fork, project skills |
 | **OpenCode** | `opencode` | Status detection, MCP, organization, fork |
 | **OpenCode 2** (`opencode2`) | `opencode2` | Status detection, MCP, model/agent selection, launch, resume, fork |
 | **Codex** | `codex` | Status detection, MCP, organization, conductor, fork |
@@ -36,8 +36,11 @@ the ready composer. The fork waits for the child conversation before sending an
 initial message, and SSH or sandboxed Antigravity sessions cannot fork because
 the child would run on the wrong host. A custom wrapper that carries `{command}`
 resumes the bound conversation; an opaque wrapper (no `{command}`) cannot
-receive the resume flag. Hooks and MCP management for Antigravity remain out of
-scope.
+receive the resume flag. Agent Deck also manages global Antigravity lifecycle
+hooks (`~/.gemini/config/hooks.json`, via `agent-deck agy-hooks install|status|uninstall`,
+opt out with `[antigravity] hooks_enabled = false`) for real-time status and
+hook-driven `conversationId` binding, and attaches project-scoped skills under
+`<project>/.agents/skills`. MCP management for Antigravity remains out of scope.
 
 If you previously used `[tools.antigravity]` as a custom tool, the built-in
 preset keeps its `command` and detection patterns. To keep custom fields such

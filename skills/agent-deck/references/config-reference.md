@@ -310,13 +310,21 @@ command = "gemini"                   # Binary/invocation override
 
 ## [antigravity] Section
 
-The built-in `antigravity` preset launches Google's `agy` CLI. Override the
-invocation or data directory for the preset with:
+Google Antigravity CLI (`agy`) integration settings. Per-session overrides set in the TUI Antigravity launch panel take precedence over these defaults. Legacy `[agy]` (`agy.command`, `agy.data_dir`, `agy.env_file`, `agy.default_model`, `agy.effort`, `agy.mode`, `agy.dangerous_mode`, `agy.sandbox`, `agy.agent`, `agy.extra_args`, `agy.hooks_enabled`) and `[models.agy]` remain supported as fallbacks when `[antigravity]` / `[models.antigravity]` fields are unset.
 
 ```toml
 [antigravity]
-command = "agy --mode plan"                # Default: "agy"
+command = "agy"
 data_dir = "~/.gemini/antigravity-cli"     # Default: ~/.gemini/antigravity-cli (or ANTIGRAVITY_DATA_DIR)
+env_file = "~/.agy.env"
+default_model = "gemini-4-carbon-high"
+effort = "high"                     # low | medium | high | xhigh | max
+mode = "auto"                       # accept-edits | auto | plan
+dangerous_mode = false              # Maps to --dangerously-skip-permissions
+sandbox = false                     # Maps to --sandbox
+agent = ""                          # Maps to --agent <name>
+extra_args = ["--remote-control"]   # Extra CLI arguments appended on launch
+hooks_enabled = true                # Auto-install lifecycle hooks into ~/.gemini/config/hooks.json
 
 [profiles.work.antigravity]
 data_dir = "~/.gemini2/antigravity-cli"    # Per-profile or --account override (e.g. bwrap/wrapper account)
@@ -324,8 +332,17 @@ data_dir = "~/.gemini2/antigravity-cli"    # Per-profile or --account override (
 
 | Key | Type | Default | Description |
 |-----|------|---------|-------------|
-| `command` | string | `"agy"` | Executable or command line used to start Antigravity. |
+| `command` | string | `"agy"` | Override the binary/invocation for Antigravity (`agy`) sessions. |
 | `data_dir` | string | `"~/.gemini/antigravity-cli"` | Antigravity CLI data directory containing `conversations/` and `cache/`, used for conversation binding, restart resume, and `/fork` detection. |
+| `env_file` | string | `""` | A `.env` file sourced for Antigravity sessions only. See [Path Resolution](#path-resolution). |
+| `default_model` | string | `""` | Default `--model` when no per-session model override is set. |
+| `effort` | string | `""` | Default `--effort` level (`low`, `medium`, `high`, `xhigh`, `max`). |
+| `mode` | string | `""` | Default `--mode` (`accept-edits`, `auto`, `plan`). |
+| `dangerous_mode` | bool | `false` | Enables `--dangerously-skip-permissions` (YOLO mode) by default. |
+| `sandbox` | bool | `false` | Enables `agy` CLI's native `--sandbox` terminal restriction flag by default. |
+| `agent` | string | `""` | Default `--agent` passed when launching `agy`. |
+| `extra_args` | []string | `[]` | Extra CLI arguments appended when launching `agy`. |
+| `hooks_enabled` | bool | `true` | Auto-install lifecycle hooks on TUI startup; set `false` by `agent-deck agy-hooks uninstall`. |
 | `profiles.<name>.antigravity` | table | none | Per-profile or named `--account` Antigravity CLI overrides. |
 | `profiles.<name>.antigravity.data_dir` | string | none | Overrides `[antigravity].data_dir` for sessions using that profile or `--account <name>` slot (for example a second account running behind a wrapper or bind-mount). Precedence: session `--account` slot > `ANTIGRAVITY_DATA_DIR` > active profile > `[antigravity].data_dir` > `~/.gemini/antigravity-cli`. |
 
@@ -337,9 +354,29 @@ An explicit `--account` needs an Antigravity `data_dir`. If a parent session
 passes down a slot configured only for another tool, Antigravity ignores that
 slot and follows the usual directory precedence.
 
-An existing `[tools.antigravity].command` is used if `[antigravity].command` is
+The TUI new-session dialog also exposes per-session Session mode (`New` / `Continue --continue` / `Resume --conversation <id>`), execution `--mode`, YOLO (`--dangerously-skip-permissions`, also bound to the `y` hotkey), `--sandbox`, `--agent`, extra args, and an initial interactive prompt (`--prompt-interactive`).
+
+An existing `[tools.antigravity].command` is used if `[antigravity].command` and `[agy].command` are
 unset. Set terminal detection overrides under `[tools.antigravity]`. Gemini CLI
 remains a separate tool with its own settings.
+
+### [agy] Legacy Alias
+
+Legacy read-only fallback for configs written before `v1.16.40` (prefer `[antigravity]` for new configs):
+
+```toml
+[agy]
+command = "agy"
+env_file = ""
+default_model = ""
+effort = ""
+mode = ""
+dangerous_mode = false
+sandbox = false
+agent = ""
+extra_args = []
+hooks_enabled = true
+```
 
 ## [kimi] Section
 
@@ -420,8 +457,8 @@ list = ["acme/nova-2", "local/qwen"]   # replaces the suggestions entirely
 
 | Key | Type | Default | Description |
 |-----|------|---------|-------------|
-| `probe` | bool | `true` | Ask an installed CLI that can list its own models for its model and effort lists, merged in front of the built-in catalog. Today that is Codex (`codex debug models`, about 1s timeout), OpenCode (`opencode models`, about 3s timeout, run from your home directory; it lists the models of providers you have credentials for), and Kimi (`kimi provider list --json`, about 1s timeout, run from your home directory; it lists configured model aliases). None sends a prompt. Claude Code and Gemini have no local listing and use the built-in catalog. The probe runs with the `VAR=value` prefix of the configured `command`; Kimi also receives `[kimi].config_dir` as `KIMI_CODE_HOME` unless the command prefix sets it. Results are cached per CLI binary and prefix for up to a day in `<cache dir>/model-probe/`; a provider you add shows up after that day, or at once if you delete `model-probe/<tool>.json`. The TUI and web server never wait on a probe: they show the last list (or the built-in one) while it runs. A missing CLI, timeout or unrecognized output falls back to the built-in catalog, and a failed probe is retried after about a minute. `false` uses only the built-in catalog. |
-| `<tool>.list` | string array | `[]` | Pins the model suggestions for `claude`, `codex`, `gemini`, `opencode` or `kimi`: only these IDs are offered, without the probed or built-in models. Codex may still be asked for its reasoning efforts. A custom tool wrapping Claude or Codex uses that tool's table. |
+| `probe` | bool | `true` | Ask an installed CLI that can list its own models for its model and effort lists, merged in front of the built-in catalog. Today that is Codex (`codex debug models`, about 1s timeout), OpenCode (`opencode models`, about 3s timeout, run from your home directory; it lists the models of providers you have credentials for), Kimi (`kimi provider list --json`, about 1s timeout, run from your home directory; it lists configured model aliases), and Antigravity (`agy models`, about 5s timeout, run from your home directory). None sends a prompt. Claude Code and Gemini have no local listing and use the built-in catalog. The probe runs with the `VAR=value` prefix of the configured `command`; Kimi also receives `[kimi].config_dir` as `KIMI_CODE_HOME` unless the command prefix sets it. Results are cached per CLI binary and prefix for up to a day in `<cache dir>/model-probe/`; a provider you add shows up after that day, or at once if you delete `model-probe/<tool>.json`. The TUI and web server never wait on a probe: they show the last list (or the built-in one) while it runs. A missing CLI, timeout or unrecognized output falls back to the built-in catalog, and a failed probe is retried after about a minute. `false` uses only the built-in catalog. |
+| `<tool>.list` | string array | `[]` | Pins the model suggestions for `claude`, `codex`, `gemini`, `opencode`, `kimi`, or `antigravity` (legacy `agy`): only these IDs are offered, without the probed or built-in models. Codex may still be asked for its reasoning efforts. A custom tool wrapping Claude or Codex uses that tool's table. |
 | `<tool>.extra` | string array | `[]` | Extra IDs shown first, ahead of the probed and built-in models. Applies with `probe = false` too. |
 
 The lists are suggestions, not an allowlist: a `[claude] default_model` the catalog does not know is still prefilled in the new-session dialog (with a warning in the log), and `--model` passes any ID through.
