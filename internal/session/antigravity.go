@@ -566,6 +566,9 @@ func (i *Instance) buildAntigravityResumeCommand() string {
 	command := i.antigravityCommand()
 	i.mu.RLock()
 	sessionID := strings.TrimSpace(i.AntigravitySessionID)
+	if sessionID == "" && !i.antigravitySessionCleared {
+		sessionID = strings.TrimSpace(i.GenericSessionID)
+	}
 	wrapper := strings.TrimSpace(i.Wrapper)
 	i.mu.RUnlock()
 
@@ -1357,7 +1360,7 @@ func (i *Instance) antigravityUnboundSiblingSharesWorkspaceInDir(rawOwnDataDir s
 		return true
 	}
 	match := func(rowProfile string, row *statedb.InstanceRow) bool {
-		if row.ID == i.ID || row.Tool != "antigravity" || !row.ArchivedAt.IsZero() {
+		if row.ID == i.ID || !IsAntigravityTool(row.Tool) || !row.ArchivedAt.IsZero() {
 			return false
 		}
 		// A stopped, errored or queued row cannot have created a new
@@ -1490,7 +1493,7 @@ func (i *Instance) bindAntigravityConversation(candidate string) {
 // SyncAntigravitySessionID resolves and binds the Antigravity conversation ID
 // from explicit command flags, tmux environment, or local disk metadata.
 func (i *Instance) SyncAntigravitySessionID() string {
-	if i.Tool != "antigravity" {
+	if !IsAntigravityTool(i.Tool) {
 		return ""
 	}
 	// Serialize discovery with its commit: a slower scan must not publish an
@@ -1628,7 +1631,7 @@ func (i *Instance) SyncAntigravitySessionID() string {
 // A durable binding stops the scan entirely; only an unbound session, or one
 // whose SQLite write still has to be retried, reads the cache again.
 func (i *Instance) UpdateAntigravitySession() {
-	if i.Tool != "antigravity" {
+	if !IsAntigravityTool(i.Tool) {
 		return
 	}
 	i.mu.Lock()
@@ -1647,7 +1650,7 @@ func (i *Instance) UpdateAntigravitySession() {
 }
 
 func (i *Instance) postStartSyncAntigravity(maxWait time.Duration) {
-	if i.Tool != "antigravity" {
+	if !IsAntigravityTool(i.Tool) {
 		return
 	}
 	if maxWait <= 0 || maxWait > AntigravityConfirmWait {
@@ -1661,7 +1664,7 @@ func (i *Instance) postStartSyncAntigravity(maxWait time.Duration) {
 // scan right after launch (or before a CLI fork) would report "not forkable"
 // for a session that is about to bind.
 func (i *Instance) WaitForAntigravitySession(maxWait time.Duration) string {
-	if i.Tool != "antigravity" {
+	if !IsAntigravityTool(i.Tool) {
 		return ""
 	}
 	if maxWait <= 0 {
@@ -1892,7 +1895,7 @@ func (i *Instance) CanForkAntigravity() bool {
 // takes mu here (#3639).
 func (i *Instance) canForkAntigravity(f DisplayFields) bool {
 	tool, wrapper := f.Tool, f.Wrapper
-	if tool != "antigravity" {
+	if !IsAntigravityTool(tool) {
 		return false
 	}
 	sid := strings.TrimSpace(f.AntigravitySessionID)

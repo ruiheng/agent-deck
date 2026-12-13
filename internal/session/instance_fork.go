@@ -74,7 +74,7 @@ func (i *Instance) CanForkWith(f DisplayFields) bool {
 
 	// Antigravity CLI sessions fork from a bound or explicit --conversation ID
 	// via `agy --conversation <id>` + `/fork`.
-	if f.Tool == "antigravity" {
+	if IsAntigravityTool(f.Tool) {
 		return i.canForkAntigravity(f)
 	}
 
@@ -543,7 +543,7 @@ func (i *Instance) CreateForkedInstanceForToolUnder(newTitle, newGroupPath strin
 		forked, cmd, err = i.CreateForkedOMPInstanceWithOptions(newTitle, newGroupPath, opts)
 	case IsCodexCompatible(i.Tool):
 		forked, cmd, err = i.CreateForkedCodexInstanceWithOptions(newTitle, newGroupPath, opts)
-	case i.Tool == "antigravity":
+	case IsAntigravityTool(i.Tool):
 		forked, cmd, err = i.CreateForkedAntigravityInstanceWithOptions(newTitle, newGroupPath, opts)
 	default:
 		return i.createForkedClaudeInstance(newTitle, newGroupPath, opts, parent)

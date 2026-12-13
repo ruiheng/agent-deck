@@ -517,6 +517,8 @@ func (i *Instance) DisplaySessionID() string {
 		// The generic id a legacy [tools.devin] resume_flag recorded counts
 		// when no Devin binding exists, as it does for restart.
 		return i.devinRecordedResumeID()
+	case IsAntigravityTool(i.Tool):
+		return i.EffectiveAgySessionID()
 	default:
 		return i.GetGenericSessionID()
 	}
@@ -538,6 +540,17 @@ func (i *Instance) DisplaySessionIDWith(f DisplayFields) string {
 		return i.KimiSessionID
 	case f.Tool == "devin":
 		return i.devinRecordedResumeIDWith(f)
+	case IsAntigravityTool(f.Tool):
+		if id := strings.TrimSpace(f.AntigravitySessionID); id != "" {
+			return id
+		}
+		if id := extractAntigravityConversationID(f.Command, f.Wrapper); id != "" {
+			return id
+		}
+		if opts, err := UnmarshalAgyOptions(f.ToolOptionsJSON); err == nil && opts != nil && strings.TrimSpace(opts.ResumeConversationID) != "" {
+			return strings.TrimSpace(opts.ResumeConversationID)
+		}
+		return strings.TrimSpace(f.GenericSessionID)
 	default:
 		return i.GenericSessionIDWith(f)
 	}

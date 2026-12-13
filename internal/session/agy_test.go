@@ -292,3 +292,158 @@ func TestIsValidAgyConversationID(t *testing.T) {
 		}
 	}
 }
+
+func TestLegacyAgyToolAlias_CanRestartForkModelAndSync(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("AGENTDECK_PROFILE", "agy-legacy-alias-test")
+	ClearUserConfigCache()
+	t.Cleanup(ClearUserConfigCache)
+
+	// Replicate a pre-builtin custom [tools.agy] section in config.toml.
+	cfgDir := filepath.Join(home, ".agent-deck")
+	if err := os.MkdirAll(cfgDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	cfgTOML := `
+[tools.agy]
+command = "agy"
+icon = "✨"
+resume_flag = "--conversation"
+`
+	if err := os.WriteFile(filepath.Join(cfgDir, "config.toml"), []byte(cfgTOML), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ClearUserConfigCache()
+
+	projectDir := t.TempDir()
+	inst := NewInstanceWithGroupAndTool("stage-test-3", projectDir, "stage-test", "agy")
+	inst.Command = "agy"
+	inst.Status = StatusWaiting
+	inst.AntigravitySessionID = "d3dc19a4-901b-407c-ab0f-ca7c79e9ba00"
+	inst.AntigravityDetectedAt = time.Now()
+
+	if !inst.CanRestart() {
+		t.Fatal("CanRestart() = false for legacy tool=\"agy\", want true")
+	}
+	if !inst.CanRestartFresh() {
+		t.Fatal("CanRestartFresh() = false for bound legacy tool=\"agy\", want true")
+	}
+	if !inst.CanFork() || !inst.CanForkAntigravity() {
+		t.Fatal("CanFork()/CanForkAntigravity() = false for bound legacy tool=\"agy\", want true")
+	}
+	if got := RowsHarness("agy"); got != "antigravity" {
+		t.Fatalf("RowsHarness(\"agy\") = %q, want \"antigravity\"", got)
+	}
+
+	if err := inst.ApplyLaunchModel("gemini-4-hydrogen-high"); err != nil {
+		t.Fatalf("ApplyLaunchModel: %v", err)
+	}
+	if got := inst.buildAntigravityResumeCommand(); !strings.Contains(got, "--model gemini-4-hydrogen-high") ||
+		!strings.Contains(got, "--conversation d3dc19a4-901b-407c-ab0f-ca7c79e9ba00") {
+		t.Fatalf("buildAntigravityResumeCommand() = %q, want --model and --conversation", got)
+	}
+	if err := inst.ClearLaunchModel(); err != nil {
+		t.Fatalf("ClearLaunchModel: %v", err)
+	}
+	if strings.Contains(inst.Command, "--model") {
+		t.Fatalf("ClearLaunchModel left --model in %q", inst.Command)
+	}
+
+	// SyncAntigravitySessionID must bind explicit --conversation even for tool="agy".
+	explicit := NewInstanceWithGroupAndTool("agy-explicit", projectDir, "default", "agy")
+	explicit.Command = "agy --conversation conv-explicit-99"
+	if got := explicit.SyncAntigravitySessionID(); got != "conv-explicit-99" {
+		t.Fatalf("SyncAntigravitySessionID() = %q, want conv-explicit-99", got)
+	}
+
+	// clearSessionBindingForFreshStart must clear AntigravitySessionID on legacy tool="agy".
+	inst.clearSessionBindingForFreshStart()
+	if inst.AntigravitySessionID != "" || !inst.antigravitySessionCleared {
+		t.Fatalf("clearSessionBindingForFreshStart left id=%q cleared=%v", inst.AntigravitySessionID, inst.antigravitySessionCleared)
+	}
+	if inst.CanRestartFresh() {
+		t.Fatal("CanRestartFresh() = true after clearing binding, want false")
+	}
+}
+
+func TestLegacyAgyToolAlias_StartAndRestartResumeBoundConversation(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("AGENTDECK_PROFILE", "agy-legacy-start-restart")
+	ClearUserConfigCache()
+	t.Cleanup(ClearUserConfigCache)
+
+	// Configure legacy [tools.agy] alongside a stub agy binary that records its args.
+	cfgDir := filepath.Join(home, ".agent-deck")
+	if err := os.MkdirAll(cfgDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	cfgTOML := `
+[tools.agy]
+command = "agy"
+icon = "✨"
+resume_flag = "--conversation"
+`
+	if err := os.WriteFile(filepath.Join(cfgDir, "config.toml"), []byte(cfgTOML), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ClearUserConfigCache()
+
+	binDir := filepath.Join(home, "bin")
+	if err := os.MkdirAll(binDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	argsLog := filepath.Join(home, "agy-args.log")
+	stubScript := "#!/bin/bash\nprintf '%s\\n' \"$*\" >> " + argsLog + "\nsleep 30\n"
+	if err := os.WriteFile(filepath.Join(binDir, "agy"), []byte(stubScript), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	projectDir := t.TempDir()
+	inst := NewInstanceWithGroupAndTool("stage-test-3", projectDir, "stage-test", "agy")
+	inst.Command = "agy"
+	inst.AntigravitySessionID = "d3dc19a4-901b-407c-ab0f-ca7c79e9ba00"
+	inst.AntigravityDetectedAt = time.Now()
+	t.Cleanup(func() { _ = inst.Kill() })
+
+	waitForLines := func(want int) []string {
+		t.Helper()
+		deadline := time.Now().Add(5 * time.Second)
+		for time.Now().Before(deadline) {
+			if raw, err := os.ReadFile(argsLog); err == nil {
+				trimmed := strings.TrimSpace(string(raw))
+				if trimmed != "" {
+					lines := strings.Split(trimmed, "\n")
+					if len(lines) >= want {
+						return lines
+					}
+				}
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
+		raw, _ := os.ReadFile(argsLog)
+		t.Fatalf("timed out waiting for %d stub agy invocations; log=%q", want, string(raw))
+		return nil
+	}
+
+	if err := inst.Start(); err != nil {
+		t.Fatalf("inst.Start(): %v", err)
+	}
+	lines := waitForLines(1)
+	if !strings.Contains(lines[0], "--conversation d3dc19a4-901b-407c-ab0f-ca7c79e9ba00") {
+		t.Fatalf("Start() launched agy with %q, want --conversation d3dc19a4-901b-407c-ab0f-ca7c79e9ba00", lines[0])
+	}
+
+	if !inst.CanRestart() {
+		t.Fatal("CanRestart() = false on live legacy tool=\"agy\" session, want true")
+	}
+	if err := inst.Restart(); err != nil {
+		t.Fatalf("inst.Restart(): %v", err)
+	}
+	lines = waitForLines(2)
+	if !strings.Contains(lines[1], "--conversation d3dc19a4-901b-407c-ab0f-ca7c79e9ba00") {
+		t.Fatalf("Restart() launched agy with %q, want --conversation d3dc19a4-901b-407c-ab0f-ca7c79e9ba00", lines[1])
+	}
+}
