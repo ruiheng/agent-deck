@@ -355,7 +355,7 @@ func handleSessionFork(profile string, args []string) {
 
 	// Verify this tool has a session-fork implementation.
 	isClaudeFork := session.IsClaudeCompatible(inst.Tool)
-	if *sandbox && inst.Tool == "antigravity" {
+	if *sandbox && session.IsAntigravityTool(inst.Tool) {
 		out.Error("cannot fork an Antigravity session into a Docker sandbox: the fork runs agy --conversation on the parent's host", ErrCodeInvalidOperation)
 		exitCLI(1)
 	}
@@ -382,7 +382,7 @@ func handleSessionFork(profile string, args []string) {
 	// Sync an Antigravity conversation ID from tmux env or local cache if
 	// background status polling has not persisted it yet. A workspace binding
 	// needs two sightings, so poll briefly instead of giving up after one scan.
-	if inst.Tool == "antigravity" && inst.AntigravitySessionID == "" && inst.Exists() {
+	if session.IsAntigravityTool(inst.Tool) && inst.AntigravitySessionID == "" && inst.Exists() {
 		inst.WaitForAntigravitySession(session.AntigravityConfirmWait)
 	}
 

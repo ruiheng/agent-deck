@@ -1219,7 +1219,7 @@ func completeFork(
 
 	// An Antigravity fork resumes a conversation that lives on the parent's
 	// host, so it cannot run inside a Docker sandbox.
-	if toggles.Sandbox && inst.Tool == "antigravity" {
+	if toggles.Sandbox && session.IsAntigravityTool(inst.Tool) {
 		if withStateWorktreeCreated {
 			deps.rollback(opts.WorktreeRepoRoot, opts.WorktreePath, opts.WorktreeBranch)
 		}

@@ -500,6 +500,8 @@ func (i *Instance) DisplaySessionID() string {
 		return i.CodexSessionID
 	case i.Tool == "kimi":
 		return i.KimiSessionID
+	case IsAntigravityTool(i.Tool):
+		return i.EffectiveAgySessionID()
 	default:
 		return i.GetGenericSessionID()
 	}

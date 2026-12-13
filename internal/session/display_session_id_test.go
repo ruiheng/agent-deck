@@ -38,6 +38,16 @@ func TestDisplaySessionID(t *testing.T) {
 			want: "kimi-native",
 		},
 		{
+			name: "antigravity",
+			inst: &Instance{Tool: "antigravity", AntigravitySessionID: "agy-conv-1"},
+			want: "agy-conv-1",
+		},
+		{
+			name: "legacy agy alias",
+			inst: &Instance{Tool: "agy", AntigravitySessionID: "agy-conv-legacy"},
+			want: "agy-conv-legacy",
+		},
+		{
 			name: "claude without id",
 			inst: &Instance{Tool: "claude"},
 			want: "",

@@ -123,7 +123,7 @@ func (i *Instance) clearSessionBindingForFreshStart() {
 		i.CopilotStartedAt = 0
 	}
 
-	if i.Tool == "antigravity" {
+	if IsAntigravityTool(i.Tool) {
 		// Drop the binding, its timestamp and the launch-recorded tmux env so
 		// a fresh restart opens a new conversation instead of resuming the old.
 		i.mu.Lock()
@@ -983,7 +983,7 @@ func (i *Instance) restart(env map[string]string) (err error) {
 	// Resolve id and ToolDef once (avoid double GetGenericSessionID / env races
 	// that could produce an empty --resume '' argv). Concurrent config reload
 	// can drop the custom entry — never deref nil.
-	if i.tmuxSession != nil && i.tmuxSession.Exists() {
+	if i.tmuxSession != nil && i.tmuxSession.Exists() && !IsAntigravityTool(i.Tool) {
 		toolDef := GetToolDef(i.Tool)
 		sessionID := i.GetGenericSessionID()
 		if toolDef != nil && toolDef.ResumeFlag != "" && sessionID != "" {
@@ -1120,7 +1120,7 @@ func (i *Instance) restart(env map[string]string) (err error) {
 			command = i.buildClaudeCommand(i.Command)
 		case i.Tool == "gemini":
 			command = i.buildGeminiCommand(i.Command)
-		case i.Tool == "antigravity":
+		case IsAntigravityTool(i.Tool):
 			command = i.buildAntigravityLaunchCommand(i.buildAntigravityResumeCommand())
 			i.AntigravityStartedAt = time.Now().UnixMilli()
 		case i.Tool == "opencode":
@@ -1386,7 +1386,7 @@ func (i *Instance) ApplyLaunchModel(model string) error {
 	case i.Tool == "gemini":
 		i.GeminiModel = model
 		return nil
-	case i.Tool == "antigravity":
+	case IsAntigravityTool(i.Tool):
 		return i.applyAntigravityModel(model)
 	case i.Tool == "opencode":
 		opts := i.GetOpenCodeOptions()
@@ -1444,7 +1444,7 @@ func (i *Instance) ClearLaunchModel() error {
 	case i.Tool == "gemini":
 		i.GeminiModel = ""
 		return nil
-	case i.Tool == "antigravity":
+	case IsAntigravityTool(i.Tool):
 		return i.clearAntigravityModel()
 	case i.Tool == "opencode":
 		opts := i.GetOpenCodeOptions()
@@ -1580,7 +1580,7 @@ func (i *Instance) CanRestart() bool {
 
 	// Antigravity restarts with its stored command, including any explicit
 	// --conversation flag. Without one, it starts a fresh conversation.
-	if i.Tool == "antigravity" {
+	if IsAntigravityTool(i.Tool) {
 		return true
 	}
 
@@ -1614,8 +1614,8 @@ func (i *Instance) CanRestartFresh() bool {
 	}
 	// Antigravity fresh-restart is only meaningful when a binding exists to
 	// discard; otherwise every restart already starts a new conversation.
-	if i.Tool == "antigravity" {
-		return i.effectiveAntigravitySessionID() != ""
+	if IsAntigravityTool(i.Tool) {
+		return i.EffectiveAgySessionID() != ""
 	}
 	// DeepSeek fresh-restart is only meaningful when there is a resume binding
 	// to discard. With [deepseek].resume_flag unset (the default) every restart

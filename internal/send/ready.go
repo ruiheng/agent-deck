@@ -141,7 +141,7 @@ func WaitForAgentReady(target AgentReadyChecker, tool string, timeout time.Durat
 		if (sawActive && (status == "waiting" || status == "idle")) || alreadyReady {
 			// Antigravity's login and workspace-trust menus may be idle but
 			// must never receive a startup prompt or its submitting Enter.
-			if (gates.AntigravityComposer || tool == "antigravity") && !paneShowsReadyPrompt(target, tool, gates) {
+			if (gates.AntigravityComposer || isAntigravityTool(tool)) && !paneShowsReadyPrompt(target, tool, gates) {
 				continue
 			}
 			if gates.ClaudeComposer {
@@ -172,10 +172,14 @@ func WaitForAgentReady(target AgentReadyChecker, tool string, timeout time.Durat
 		}
 	}
 
-	if gates.AntigravityComposer || tool == "antigravity" {
+	if gates.AntigravityComposer || isAntigravityTool(tool) {
 		return fmt.Errorf("Antigravity composer not ready after %s; check the session for sign-in, workspace trust, or setup prompts", timeout)
 	}
 	return fmt.Errorf("agent not ready after %s", timeout)
+}
+
+func isAntigravityTool(tool string) bool {
+	return tool == "antigravity" || tool == "agy"
 }
 
 func paneShowsReadyPrompt(target AgentReadyChecker, tool string, gates PromptGates) bool {
@@ -187,7 +191,7 @@ func paneShowsReadyPrompt(target AgentReadyChecker, tool string, gates PromptGat
 	if gates.CodexPrompt || strings.EqualFold(tool, "codex") {
 		return tmux.NewPromptDetector("codex").HasPrompt(content)
 	}
-	if gates.AntigravityComposer || tool == "antigravity" {
+	if gates.AntigravityComposer || isAntigravityTool(tool) {
 		return tmux.NewPromptDetector("antigravity").HasPrompt(content)
 	}
 	if paneLooksBusy(content) {

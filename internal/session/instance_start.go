@@ -399,7 +399,7 @@ func (i *Instance) PostStartSync(maxWait time.Duration) {
 		i.autoConfirmClaudeResumePicker()
 	case i.Tool == "gemini":
 		i.UpdateGeminiSession(nil)
-	case i.Tool == "antigravity":
+	case IsAntigravityTool(i.Tool):
 		i.postStartSyncAntigravity(maxWait)
 	case i.Tool == "copilot":
 		// Copilot uses async detection via detectCopilotSessionAsync().

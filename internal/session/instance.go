@@ -1760,7 +1760,7 @@ func (i *Instance) Start() (startErr error) {
 		}
 	case i.Tool == "gemini":
 		command = i.buildGeminiCommand(i.Command)
-	case i.Tool == "antigravity":
+	case IsAntigravityTool(i.Tool):
 		i.AntigravityStartedAt = time.Now().UnixMilli()
 		if i.IsForkAwaitingStart {
 			command = i.buildAntigravityLaunchCommand(i.consumeForkStartCommand())
@@ -2234,7 +2234,7 @@ func (i *Instance) StartWithMessage(message string) (startErr error) {
 		}
 	case i.Tool == "gemini":
 		command = i.buildGeminiCommand(i.Command)
-	case i.Tool == "antigravity":
+	case IsAntigravityTool(i.Tool):
 		if i.IsForkAwaitingStart {
 			command = i.buildAntigravityLaunchCommand(i.consumeForkStartCommand())
 			antigravityTmuxFork = true
@@ -3187,7 +3187,7 @@ func (i *Instance) updateStatus(pass *StatusUpdatePass, syncMetadata bool) error
 	// rate-limit it to reduce intermittent render/key handling stalls under load.
 	if syncMetadata && (i.Status == StatusRunning || i.Status == StatusWaiting) {
 		interval := i.sessionMetaSyncIntervalLocked(pass.IsClaudeCompatible(i.Tool), i.Tool == "gemini",
-			i.Tool == "antigravity", pass.IsCodexCompatible(i.Tool))
+			IsAntigravityTool(i.Tool), pass.IsCodexCompatible(i.Tool))
 		if i.lastSessionMetaSync.IsZero() || time.Since(i.lastSessionMetaSync) >= interval {
 			i.lastSessionMetaSync = time.Now()
 
@@ -3219,7 +3219,7 @@ func (i *Instance) updateStatus(pass *StatusUpdatePass, syncMetadata bool) error
 
 			// Update Antigravity conversation ID tracking outside i.mu so disk
 			// and tmux reads do not stall render-path RLocks.
-			if i.Tool == "antigravity" {
+			if IsAntigravityTool(i.Tool) {
 				i.mu.Unlock()
 				i.UpdateAntigravitySession()
 				i.mu.Lock()

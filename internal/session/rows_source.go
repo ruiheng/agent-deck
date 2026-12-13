@@ -20,6 +20,8 @@ func RowsHarness(tool string) string {
 		return "claude"
 	case IsCodexCompatible(tool):
 		return "codex"
+	case IsAntigravityTool(tool):
+		return "antigravity"
 	}
 	return tool
 }
