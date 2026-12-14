@@ -7098,7 +7098,7 @@ func (h *Home) handleMainKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 					h.saveInstances()
 					status := inst.GetStatusThreadSafe()
 					if status == session.StatusRunning || status == session.StatusWaiting ||
-						(inst.Tool == "kimi" && status == session.StatusIdle) {
+						((inst.Tool == "kimi" || session.IsAntigravityTool(inst.Tool)) && status == session.StatusIdle) {
 						h.resumingSessions[inst.ID] = time.Now()
 						return h, h.restartSession(inst)
 					}

@@ -611,6 +611,7 @@ type Session struct {
 	bgWorkCheckedAt      time.Time
 	agyBusy              bool
 	agyBusyCheckedAt     time.Time
+	agyBusyPaneActivity  int64
 	bgWorkPaneActivity   int64
 
 	// lastBackgroundWork is the background work (issue #2473) the last

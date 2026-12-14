@@ -124,23 +124,24 @@ func InitFiltered(custom map[string]ToolDef, showOnlyInstalled bool, hiddenTools
 			registryLog.Warn("ignored custom tool: name shadows a built-in launcher", "name", name)
 			continue
 		}
-		if _, isBuiltin := r.builtins[name]; isBuiltin {
-			applied, ignored := builtinOverrideFields(name, def)
+		canonical := CanonicalToolName(name)
+		if _, isBuiltin := r.builtins[canonical]; isBuiltin {
+			applied, ignored := builtinOverrideFields(canonical, def)
 			switch {
 			case applied && !ignored:
 				// Honored as is, nothing to report.
 			case applied:
 				message := "custom tool for a built-in: only its detection patterns are used, other fields are ignored"
-				if name == "antigravity" {
+				if canonical == "antigravity" {
 					message = "custom tool for a built-in: only its command and detection patterns are used, other fields are ignored"
 				}
 				registryLog.Warn(message,
 					"name", name,
-					"hint", "move unsupported fields to a renamed custom tool with compatible_with = \""+name+"\"")
+					"hint", "move unsupported fields to a renamed custom tool with compatible_with = \""+canonical+"\"")
 			default:
 				registryLog.Warn("ignored custom tool: name shadows a built-in",
 					"name", name,
-					"hint", "rename your custom tool and set compatible_with = \""+name+"\" instead")
+					"hint", "rename your custom tool and set compatible_with = \""+canonical+"\" instead")
 			}
 			continue
 		}
@@ -272,7 +273,7 @@ func (r *Registry) Get(name string) *ToolDef {
 	if def := r.GetCustom(name); def != nil {
 		return def
 	}
-	if bt, ok := r.builtins[name]; ok {
+	if bt, ok := r.builtins[CanonicalToolName(name)]; ok {
 		return &ToolDef{Command: bt.Name, Icon: bt.Icon}
 	}
 	return nil
@@ -619,7 +620,7 @@ func ToolInstalled(name string) bool {
 		return cursorCommandInstalled()
 	case "deepseek":
 		return DeepSeekInstalled(GetToolCommand("deepseek"))
-	case "antigravity":
+	case "antigravity", "agy":
 		return paneCommandInstalled(GetToolCommand(name))
 	}
 	r := currentRegistry()

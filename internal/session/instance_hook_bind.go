@@ -116,6 +116,16 @@ func (i *Instance) UpdateHookStatus(status *HookStatus) {
 		return
 	}
 
+	// postUnlock runs external I/O (tmux env, SQLite persistence) after i.mu is
+	// released so slow subprocesses or SQLITE_BUSY never stall render RLocks and
+	// can safely acquire antigravitySyncMu in canonical lock order.
+	var postUnlock func()
+	defer func() {
+		if postUnlock != nil {
+			postUnlock()
+		}
+	}()
+
 	i.mu.Lock()
 	// Issue #1846: whatever hookLastUpdate ends up COMMITTED when this call
 	// returns is agent-activity evidence — fold it into the durable record.
@@ -404,31 +414,60 @@ func (i *Instance) UpdateHookStatus(status *HookStatus) {
 			i.bindGeminiSessionFromHook(sessionID, status.Event)
 		}
 	case IsAntigravityTool(i.Tool):
-		if i.hookCwdIsForeign(status.Cwd) {
+		validID := antigravityValidConversationID(sessionID)
+		if validID == "" {
 			restoreHook()
 			_ = WriteSessionIDLifecycleEvent(SessionIDLifecycleEvent{
 				InstanceID: i.ID, Tool: i.Tool, Action: "reject",
 				Source: hookSource, OldID: i.AntigravitySessionID, Candidate: sessionID,
+				HookEvent: status.Event, Reason: "invalid_antigravity_session_id",
+			})
+			return
+		}
+		if i.hookCwdIsForeign(status.Cwd) {
+			restoreHook()
+			_ = WriteSessionIDLifecycleEvent(SessionIDLifecycleEvent{
+				InstanceID: i.ID, Tool: i.Tool, Action: "reject",
+				Source: hookSource, OldID: i.AntigravitySessionID, Candidate: validID,
 				HookEvent: status.Event, Reason: "candidate_cwd_outside_instance_paths",
 			})
 			return
 		}
-		if sessionID == i.AntigravitySessionID {
-			if i.tmuxSession != nil && i.tmuxSession.Exists() {
-				_ = i.tmuxSession.SetEnvironment("ANTIGRAVITY_SESSION_ID", sessionID)
+		if validID == i.AntigravitySessionID {
+			if tmuxSess := i.tmuxSession; tmuxSess != nil {
+				postUnlock = func() {
+					if tmuxSess.Exists() {
+						_ = tmuxSess.SetEnvironment("ANTIGRAVITY_SESSION_ID", validID)
+					}
+				}
 			}
 			return
 		}
-		// Do not clobber an existing pane ANTIGRAVITY_SESSION_ID with an unbacked
-		// hook session_id (e.g. a synthetic or placeholder hook payload).
-		if i.tmuxSession != nil && i.tmuxSession.Exists() {
+		// Do not clobber an existing bound AntigravitySessionID or pane
+		// ANTIGRAVITY_SESSION_ID with an unbacked hook session_id (e.g. a
+		// synthetic or placeholder hook payload).
+		unbacked := false
+		if existing := strings.TrimSpace(i.AntigravitySessionID); existing != "" && existing != validID {
+			if !antigravityConversationExistsOnDisk(validID) {
+				unbacked = true
+			}
+		} else if i.tmuxSession != nil && i.tmuxSession.Exists() {
 			if envID, err := i.tmuxSession.GetEnvironment("ANTIGRAVITY_SESSION_ID"); err == nil {
-				if envID = antigravityValidConversationID(envID); envID != "" && envID != sessionID && !antigravityConversationExistsOnDisk(sessionID) {
-					return
+				if envID = antigravityValidConversationID(envID); envID != "" && envID != validID && !antigravityConversationExistsOnDisk(validID) {
+					unbacked = true
 				}
 			}
 		}
-		i.bindAntigravitySessionFromHook(sessionID, hookSource, status.Event)
+		if unbacked {
+			restoreHook()
+			_ = WriteSessionIDLifecycleEvent(SessionIDLifecycleEvent{
+				InstanceID: i.ID, Tool: i.Tool, Action: "reject",
+				Source: hookSource, OldID: i.AntigravitySessionID, Candidate: validID,
+				HookEvent: status.Event, Reason: "candidate_unbacked_on_disk",
+			})
+			return
+		}
+		postUnlock = i.bindAntigravitySessionFromHookLocked(validID, hookSource, status.Event)
 	}
 }
 
@@ -517,16 +556,12 @@ func (i *Instance) bindGeminiSessionFromHook(sessionID, hookEvent string) {
 	}
 }
 
-func (i *Instance) bindAntigravitySessionFromHook(sessionID, hookSource, hookEvent string) {
+func (i *Instance) bindAntigravitySessionFromHookLocked(sessionID, hookSource, hookEvent string) func() {
 	action := "bind"
 	if i.AntigravitySessionID != "" {
 		action = "rebind"
 	}
-	_ = WriteSessionIDLifecycleEvent(SessionIDLifecycleEvent{
-		InstanceID: i.ID, Tool: i.Tool, Action: action,
-		Source: hookSource, OldID: i.AntigravitySessionID, NewID: sessionID,
-		HookEvent: hookEvent,
-	})
+	oldID := i.AntigravitySessionID
 	now := time.Now()
 	i.AntigravitySessionID = sessionID
 	i.AntigravityDetectedAt = now
@@ -536,13 +571,35 @@ func (i *Instance) bindAntigravitySessionFromHook(sessionID, hookSource, hookEve
 	i.antigravityPendingAt = time.Time{}
 	i.antigravityBindingPending = false
 	i.hookSessionID = sessionID
-	WriteHookSessionAnchor(i.ID, sessionID)
+	tmuxSess := i.tmuxSession
 
-	if i.tmuxSession != nil && i.tmuxSession.Exists() {
-		_ = i.tmuxSession.SetEnvironment("ANTIGRAVITY_SESSION_ID", sessionID)
-	}
-	if !i.persistAntigravitySessionBinding(sessionID, now) {
-		i.antigravityBindingPending = true
+	return func() {
+		_ = WriteSessionIDLifecycleEvent(SessionIDLifecycleEvent{
+			InstanceID: i.ID, Tool: i.Tool, Action: action,
+			Source: hookSource, OldID: oldID, NewID: sessionID,
+			HookEvent: hookEvent,
+		})
+		i.antigravitySyncMu.Lock()
+		defer i.antigravitySyncMu.Unlock()
+
+		i.mu.RLock()
+		stillCurrent := i.AntigravitySessionID == sessionID
+		i.mu.RUnlock()
+		if !stillCurrent {
+			return
+		}
+
+		WriteHookSessionAnchor(i.ID, sessionID)
+		if tmuxSess != nil && tmuxSess.Exists() {
+			_ = tmuxSess.SetEnvironment("ANTIGRAVITY_SESSION_ID", sessionID)
+		}
+		if !i.persistAntigravitySessionBinding(sessionID, now) {
+			i.mu.Lock()
+			if i.AntigravitySessionID == sessionID {
+				i.antigravityBindingPending = true
+			}
+			i.mu.Unlock()
+		}
 	}
 }
 
@@ -983,11 +1040,13 @@ func (i *Instance) SyncSessionIDsFromTmux() {
 		}
 	}
 
-	if id, err := i.tmuxSession.GetEnvironment("ANTIGRAVITY_SESSION_ID"); err == nil && strings.TrimSpace(id) != "" {
-		i.AntigravitySessionID = strings.TrimSpace(id)
-		i.antigravitySessionCleared = false
-		if i.AntigravityDetectedAt.IsZero() {
-			i.AntigravityDetectedAt = time.Now()
+	if id, err := i.tmuxSession.GetEnvironment("ANTIGRAVITY_SESSION_ID"); err == nil {
+		if validID := antigravityValidConversationID(id); validID != "" {
+			i.AntigravitySessionID = validID
+			i.antigravitySessionCleared = false
+			if i.AntigravityDetectedAt.IsZero() {
+				i.AntigravityDetectedAt = time.Now()
+			}
 		}
 	}
 

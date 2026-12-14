@@ -221,6 +221,9 @@ func collectHarnesses(profile string, only string) []harnessJSON {
 	}
 	last, count := harnessUsage(profile)
 	limited := limitReachedByHarness()
+	if only != "" {
+		only = session.CanonicalToolName(strings.TrimSpace(only))
+	}
 	var out []harnessJSON
 	for _, e := range harness.All(overrides) {
 		if only != "" && e.Name != only {

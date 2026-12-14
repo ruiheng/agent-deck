@@ -20,6 +20,7 @@ import (
 	"github.com/asheshgoplani/agent-deck/internal/menudata"
 	"github.com/asheshgoplani/agent-deck/internal/safego"
 	"github.com/asheshgoplani/agent-deck/internal/session"
+	"github.com/asheshgoplani/agent-deck/internal/shellwords"
 	"github.com/asheshgoplani/agent-deck/internal/statedb"
 	"github.com/asheshgoplani/agent-deck/internal/sysinfo"
 	"github.com/asheshgoplani/agent-deck/internal/tmux"
@@ -610,8 +611,18 @@ func NewHomeWithProfileAndMode(profile string, headless bool) *Home {
 	// unless the user opted out via [antigravity] hooks_enabled = false.
 	agyCmd := strings.TrimSpace(session.GetToolCommand("antigravity"))
 	if shouldAutoInstallAgyHooks(userConfig, agyCmd) {
-		if agyFields := strings.Fields(agyCmd); len(agyFields) > 0 {
-			agyBin := agyFields[0]
+		agyBin := ""
+		if words, ok := shellwords.Split(agyCmd); ok {
+			if cmdWords := shellwords.CommandWords(words); len(cmdWords) > 0 {
+				agyBin = cmdWords[0]
+			}
+		}
+		if agyBin == "" {
+			if agyFields := strings.Fields(agyCmd); len(agyFields) > 0 {
+				agyBin = agyFields[0]
+			}
+		}
+		if agyBin != "" {
 			if _, err := exec.LookPath(agyBin); err == nil {
 				agyConfigDir := session.GetAgyConfigDir()
 				if installed, err := session.AutoInstallAgyHooks(userConfig, agyConfigDir); err != nil {

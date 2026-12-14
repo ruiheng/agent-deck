@@ -2028,21 +2028,26 @@ func (i *Instance) getPiLastResponse() (*ResponseOutput, error) {
 
 // AgyTranscriptPath returns the exact Antigravity CLI transcript file for an
 // instance's bound conversation ID, preferring transcript_full.jsonl and falling
-// back to transcript.jsonl. Never guesses by directory mtime.
+// back to transcript.jsonl. Never guesses by directory mtime or follows symlinks
+// outside GetAgyDataDir().
 func AgyTranscriptPath(inst *Instance) string {
 	if inst == nil || inst.SSHHost != "" || inst.IsSandboxed() {
 		return ""
 	}
 	cid := inst.EffectiveAgySessionID()
-	if validateExactSessionID(cid) != nil {
+	if !IsValidAgyConversationID(cid) || validateExactSessionID(cid) != nil {
 		return ""
 	}
-	logsDir := filepath.Join(GetAgyDataDir(), "brain", cid, ".system_generated", "logs")
+	dataDir := GetAgyDataDir()
+	logsDir := filepath.Join(dataDir, "brain", cid, ".system_generated", "logs")
 	for _, name := range []string{"transcript_full.jsonl", "transcript.jsonl"} {
 		candidate := filepath.Join(logsDir, name)
-		info, err := os.Stat(candidate)
-		if err == nil && info.Mode().IsRegular() {
-			return candidate
+		info, err := os.Lstat(candidate)
+		if err != nil || !info.Mode().IsRegular() {
+			continue
+		}
+		if clean, ok := ValidateTranscriptPath(candidate); ok {
+			return clean
 		}
 	}
 	return ""

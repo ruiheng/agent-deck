@@ -1715,6 +1715,7 @@ func (i *Instance) Start() (startErr error) {
 	// Priority: claude-compatible (built-in + custom wrapping claude) → built-in tools → custom tools → raw command
 	var command string
 	var antigravityTmuxFork bool
+	var pendingAntigravityQuery string
 	switch {
 	case IsClaudeCompatible(i.Tool):
 		// #745 fork guard: a fork target arrives here with a pre-built
@@ -1772,8 +1773,12 @@ func (i *Instance) Start() (startErr error) {
 			break
 		}
 		if i.StartupQuery != "" {
-			cmd, _ := i.buildAntigravityCommandWithPrompt(i.StartupQuery)
+			query := i.StartupQuery
+			cmd, embedded := i.buildAntigravityCommandWithPrompt(query)
 			i.StartupQuery = ""
+			if !embedded {
+				pendingAntigravityQuery = query
+			}
 			command = i.buildAntigravityLaunchCommand(cmd)
 		} else {
 			command = i.buildAntigravityLaunchCommand(i.buildAntigravityResumeCommand())
@@ -2003,8 +2008,8 @@ func (i *Instance) Start() (startErr error) {
 	if i.GeminiSessionID != "" {
 		_ = i.tmuxSession.SetEnvironment("GEMINI_SESSION_ID", i.GeminiSessionID)
 	}
-	if i.AntigravitySessionID != "" {
-		_ = i.tmuxSession.SetEnvironment("ANTIGRAVITY_SESSION_ID", i.AntigravitySessionID)
+	if sid := i.EffectiveAgySessionID(); sid != "" && (IsAntigravityTool(i.Tool) || i.AntigravitySessionID != "") {
+		_ = i.tmuxSession.SetEnvironment("ANTIGRAVITY_SESSION_ID", sid)
 	}
 	if i.Tool == "gemini" {
 		yoloVal := "false"
@@ -2072,6 +2077,11 @@ func (i *Instance) Start() (startErr error) {
 		i.mu.Unlock()
 		if err := i.forkAntigravityInPane(); err != nil {
 			return err
+		}
+	}
+	if pendingAntigravityQuery != "" {
+		if err := startMessageSender(i, pendingAntigravityQuery); err != nil {
+			return fmt.Errorf("sending initial Antigravity prompt: %w", err)
 		}
 	}
 	return nil
@@ -2235,10 +2245,10 @@ func (i *Instance) StartWithMessage(message string) (startErr error) {
 	case i.Tool == "gemini":
 		command = i.buildGeminiCommand(i.Command)
 	case IsAntigravityTool(i.Tool):
+		i.AntigravityStartedAt = time.Now().UnixMilli()
 		if i.IsForkAwaitingStart {
 			command = i.buildAntigravityLaunchCommand(i.consumeForkStartCommand())
 			antigravityTmuxFork = true
-			i.AntigravityStartedAt = time.Now().UnixMilli()
 			sessionLog.Info("resume: none reason=fork_awaiting_start",
 				slog.String("instance_id", i.ID),
 				slog.String("path", i.ProjectPath),
@@ -2438,8 +2448,8 @@ func (i *Instance) StartWithMessage(message string) (startErr error) {
 	if i.GeminiSessionID != "" {
 		_ = i.tmuxSession.SetEnvironment("GEMINI_SESSION_ID", i.GeminiSessionID)
 	}
-	if i.AntigravitySessionID != "" {
-		_ = i.tmuxSession.SetEnvironment("ANTIGRAVITY_SESSION_ID", i.AntigravitySessionID)
+	if sid := i.EffectiveAgySessionID(); sid != "" && (IsAntigravityTool(i.Tool) || i.AntigravitySessionID != "") {
+		_ = i.tmuxSession.SetEnvironment("ANTIGRAVITY_SESSION_ID", sid)
 	}
 	if i.Tool == "gemini" {
 		yoloVal := "false"

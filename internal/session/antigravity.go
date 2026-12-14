@@ -17,7 +17,6 @@ import (
 	"al.essio.dev/pkg/shellescape"
 
 	"github.com/asheshgoplani/agent-deck/internal/logging"
-	"github.com/asheshgoplani/agent-deck/internal/sandboxguard"
 	"github.com/asheshgoplani/agent-deck/internal/send"
 	"github.com/asheshgoplani/agent-deck/internal/shellwords"
 	"github.com/asheshgoplani/agent-deck/internal/statedb"
@@ -630,11 +629,7 @@ func (i *Instance) buildAntigravityLaunchCommand(cmd string) string {
 }
 
 func antigravityDataDir() string {
-	home, err := os.UserHomeDir()
-	if err != nil || home == "" {
-		return ""
-	}
-	return sandboxguard.MustHome("Antigravity CLI data dir (~/.gemini/antigravity-cli)", filepath.Join(home, ".gemini", "antigravity-cli"))
+	return GetAgyDataDir()
 }
 
 type antigravityConversationMetadataFile struct {
@@ -1017,6 +1012,29 @@ func (i *Instance) clearAntigravityPending() {
 // session, in this profile or another local profile, already stores candidate. A conversation discovered
 // only through shared workspace metadata must never be stolen from the session
 // that bound it first.
+func readRowAntigravitySessionID(row *statedb.InstanceRow) string {
+	if row == nil {
+		return ""
+	}
+	if id := strings.TrimSpace(ReadAntigravitySessionIDFromToolData(row.ToolData)); id != "" {
+		return id
+	}
+	if IsAntigravityTool(row.Tool) && len(row.ToolData) > 0 {
+		var m map[string]json.RawMessage
+		if json.Unmarshal(row.ToolData, &m) == nil {
+			if _, cleared := m[toolDataAntigravitySessionIDKey]; !cleared {
+				if raw, ok := m["generic_session_id"]; ok {
+					var id string
+					if json.Unmarshal(raw, &id) == nil {
+						return strings.TrimSpace(id)
+					}
+				}
+			}
+		}
+	}
+	return ""
+}
+
 func (i *Instance) antigravitySessionIDBoundElsewhere(candidate string) bool {
 	if candidate == "" {
 		return false
@@ -1026,8 +1044,7 @@ func (i *Instance) antigravitySessionIDBoundElsewhere(candidate string) bool {
 		return true
 	}
 	match := func(row *statedb.InstanceRow) bool {
-		return row.ID != i.ID &&
-			strings.TrimSpace(ReadAntigravitySessionIDFromToolData(row.ToolData)) == candidate
+		return row.ID != i.ID && readRowAntigravitySessionID(row) == candidate
 	}
 	bound, err := i.antigravityAnyProfileRow(match)
 	if err != nil {
@@ -1216,7 +1233,7 @@ func (i *Instance) antigravityUnboundSiblingSharesWorkspace() bool {
 		case StatusStopped, StatusError, StatusQueued:
 			return false
 		}
-		if strings.TrimSpace(ReadAntigravitySessionIDFromToolData(row.ToolData)) != "" {
+		if readRowAntigravitySessionID(row) != "" {
 			return false
 		}
 		path := row.WorktreePath
@@ -1708,7 +1725,7 @@ func (i *Instance) CanForkAntigravity() bool {
 	if !IsAntigravityTool(i.Tool) {
 		return false
 	}
-	sid := i.effectiveAntigravitySessionID()
+	sid := i.EffectiveAgySessionID()
 	if sid == "" {
 		return false
 	}
@@ -1752,7 +1769,7 @@ func (i *Instance) buildAntigravityForkCommandForTarget(target *Instance, baseCo
 	if !i.CanForkAntigravity() {
 		return "", fmt.Errorf("cannot fork: no resumable Antigravity conversation")
 	}
-	parentID, err := normalizeToolSessionID(FieldAntigravitySessionID, i.effectiveAntigravitySessionID())
+	parentID, err := normalizeToolSessionID(FieldAntigravitySessionID, i.EffectiveAgySessionID())
 	if err != nil || parentID == "" {
 		return "", fmt.Errorf("cannot fork: invalid Antigravity conversation id")
 	}
@@ -1772,6 +1789,14 @@ func (i *Instance) buildAntigravityForkCommandForTarget(target *Instance, baseCo
 	}
 	if cleanCmd == "" {
 		cleanCmd = GetToolCommand("antigravity")
+	}
+	if antigravityBareLauncher(cleanCmd) {
+		opts := i.GetAgyOptions()
+		if opts == nil {
+			userConfig, _ := LoadUserConfig()
+			opts = NewAgyOptions(userConfig)
+		}
+		cleanCmd += i.agyOptionFlagsFor(cleanCmd, opts)
 	}
 
 	parts := []string{cleanCmd, "--conversation", shellescape.Quote(parentID)}
@@ -1796,7 +1821,7 @@ func (i *Instance) CreateForkedAntigravityInstanceWithOptions(
 	if !i.CanForkAntigravity() {
 		return nil, "", fmt.Errorf("cannot fork: no resumable Antigravity conversation")
 	}
-	parentID := i.effectiveAntigravitySessionID()
+	parentID := i.EffectiveAgySessionID()
 
 	projectPath := i.ProjectPath
 	if opts != nil && opts.WorkDir != "" {
@@ -1811,6 +1836,12 @@ func (i *Instance) CreateForkedAntigravityInstanceWithOptions(
 	}
 	forked.tmuxSession.SetGroupPath(forked.GroupPath)
 	forked.Tool = "antigravity"
+	if len(i.ToolOptionsJSON) > 0 {
+		forked.ToolOptionsJSON = StripResumeFields(i.ToolOptionsJSON)
+	}
+	if len(i.InstructionsFiles) > 0 {
+		forked.InstructionsFiles = append([]string(nil), i.InstructionsFiles...)
+	}
 	wrapper, ok := stripAntigravityConversationFromWrapper(i.Wrapper)
 	if !ok {
 		return nil, "", fmt.Errorf("cannot fork: Antigravity wrapper %q has no {command} placeholder, so its arguments cannot be rewritten safely", i.Wrapper)

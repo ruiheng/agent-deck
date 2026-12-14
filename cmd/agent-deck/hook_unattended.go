@@ -18,7 +18,7 @@ import (
 // AGENTDECK_INSTANCE_ID, and its session_start must not clear that turn's
 // origin.
 func claudeTurnEdge(p hookPayload) string {
-	if rawString(p.TurnID) != "" || p.ConversationID != "" || p.Source == "pi" {
+	if rawString(p.TurnID) != "" || p.ConversationID != "" || p.Source == "pi" || isAgyHookPayload(p) {
 		return ""
 	}
 	switch normalizeHookEventKey(p.HookEventName) {

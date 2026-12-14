@@ -144,3 +144,33 @@ esc to cancel                                  auto · Orchestrator (Carbon)
 		}
 	}
 }
+
+func TestAgyLiveStatus_ScrollbackSpinnerAndTallMenuGuards(t *testing.T) {
+	// Stray braille glyph >15 lines above bottom in a non-composer pane must not keep spinner active.
+	scrollbackPane := "⡿  Old command from earlier output\n" +
+		"line 1\nline 2\nline 3\nline 4\nline 5\nline 6\nline 7\nline 8\n" +
+		"line 9\nline 10\nline 11\nline 12\nline 13\nline 14\nline 15\nline 16\n"
+	if got := agyLiveSpinnerContent(scrollbackPane); got != "" {
+		if _, _, found := findSpinnerInContent(got, agySpinnerChars); found {
+			t.Fatalf("agyLiveSpinnerContent leaked scrollback spinner >15 lines up: %q", got)
+		}
+	}
+
+	// Tall onboarding/selection menu (>6 lines, <=25 lines) must suppress busy detection.
+	tallMenuPane := "Select option:\n" +
+		"❯ 1. Trust this workspace\n" +
+		"  2. Do not trust\n" +
+		"  3. Option three\n" +
+		"  4. Option four\n" +
+		"  5. Option five\n" +
+		"  6. Option six\n" +
+		"  7. Option seven\n" +
+		"  8. Option eight\n" +
+		"esc to cancel\n"
+	if hasAgyLiveBusy(tallMenuPane) {
+		t.Fatal("hasAgyLiveBusy(tallMenuPane) = true, want false when selection menu is open")
+	}
+	if got := agyLiveSpinnerContent(tallMenuPane); got != "" {
+		t.Fatalf("agyLiveSpinnerContent(tallMenuPane) = %q, want empty", got)
+	}
+}

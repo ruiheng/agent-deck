@@ -399,3 +399,144 @@ func TestAgyContextJSON_Shape(t *testing.T) {
 		t.Fatalf("unexpected injectSteps payload: %s", raw)
 	}
 }
+
+func TestAgyHookHandler_StandaloneNoInstanceIDEmitsEmptyJSON(t *testing.T) {
+	t.Setenv("AGENTDECK_INSTANCE_ID", "")
+	out := captureStdout(t, func() {
+		runHookHandlerWithStdin(t, `{"hookEventName":"preInvocation","conversationId":"agy-standalone-1"}`)
+	})
+	if strings.TrimSpace(out) != "{}" {
+		t.Fatalf("standalone agy hook stdout = %q, want {}", out)
+	}
+}
+
+func TestAgyHookHandler_PersistBindingGuardsAndValidation(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("AGENTDECK_PROFILE", "agy-bind-guard-test")
+	t.Setenv("AGY_DATA_DIR", filepath.Join(home, "agy-data"))
+	session.ClearUserConfigCache()
+	t.Cleanup(session.ClearUserConfigCache)
+
+	storage, err := session.NewStorageWithProfile("agy-bind-guard-test")
+	if err != nil {
+		t.Fatalf("NewStorageWithProfile: %v", err)
+	}
+	defer func() { _ = storage.Close() }()
+
+	projDir := t.TempDir()
+	foreignDir := t.TempDir()
+	claudeInst := session.NewInstanceWithTool("claude-parent", projDir, "claude")
+	agyInst := session.NewInstanceWithTool("agy-worker", projDir, "antigravity")
+	if err := storage.SaveWithGroups([]*session.Instance{claudeInst, agyInst}, nil); err != nil {
+		t.Fatalf("SaveWithGroups: %v", err)
+	}
+
+	// 1. Nested agy running inside a Claude pane must NOT write antigravity_session_id onto Claude.
+	t.Setenv("AGENTDECK_INSTANCE_ID", claudeInst.ID)
+	_ = captureStdout(t, func() {
+		runHookHandlerWithStdin(t, `{"hookEventName":"preInvocation","conversationId":"agy-child-1","cwd":`+jsonQuote(projDir)+`}`)
+	})
+	row, err := storage.GetDB().LoadInstanceByID(claudeInst.ID)
+	if err != nil || row == nil {
+		t.Fatalf("LoadInstanceByID(claude): %v", err)
+	}
+	if got := session.ReadAntigravitySessionIDFromToolData(row.ToolData); got != "" {
+		t.Fatalf("non-antigravity instance was polluted with antigravity_session_id=%q", got)
+	}
+
+	// 2. Foreign cwd must NOT bind on an Antigravity instance.
+	t.Setenv("AGENTDECK_INSTANCE_ID", agyInst.ID)
+	_ = captureStdout(t, func() {
+		runHookHandlerWithStdin(t, `{"hookEventName":"preInvocation","conversationId":"agy-foreign-1","cwd":`+jsonQuote(foreignDir)+`}`)
+	})
+	row, err = storage.GetDB().LoadInstanceByID(agyInst.ID)
+	if err != nil || row == nil {
+		t.Fatalf("LoadInstanceByID(agy): %v", err)
+	}
+	if got := session.ReadAntigravitySessionIDFromToolData(row.ToolData); got != "" {
+		t.Fatalf("foreign cwd bound antigravity_session_id=%q, want empty", got)
+	}
+
+	// 3. Matching cwd binds cleanly.
+	_ = captureStdout(t, func() {
+		runHookHandlerWithStdin(t, `{"hookEventName":"preInvocation","conversationId":"agy-real-1","cwd":`+jsonQuote(projDir)+`}`)
+	})
+	row, err = storage.GetDB().LoadInstanceByID(agyInst.ID)
+	if err != nil || row == nil {
+		t.Fatalf("LoadInstanceByID(agy): %v", err)
+	}
+	if got := session.ReadAntigravitySessionIDFromToolData(row.ToolData); got != "agy-real-1" {
+		t.Fatalf("bound antigravity_session_id = %q, want agy-real-1", got)
+	}
+
+	// 4. Subsequent unbacked ID must NOT clobber the already-bound conversation ID.
+	_ = captureStdout(t, func() {
+		runHookHandlerWithStdin(t, `{"hookEventName":"preInvocation","conversationId":"agy-unbacked-2","cwd":`+jsonQuote(projDir)+`}`)
+	})
+	row, err = storage.GetDB().LoadInstanceByID(agyInst.ID)
+	if err != nil || row == nil {
+		t.Fatalf("LoadInstanceByID(agy): %v", err)
+	}
+	if got := session.ReadAntigravitySessionIDFromToolData(row.ToolData); got != "agy-real-1" {
+		t.Fatalf("unbacked hook clobbered antigravity_session_id to %q, want agy-real-1", got)
+	}
+}
+
+func jsonQuote(s string) string {
+	b, _ := json.Marshal(s)
+	return string(b)
+}
+
+func TestAgyHookHandler_FullyIdleFalseSkipsDoneSentinelAndTurnSeq(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("AGENTDECK_PROFILE", "agy-midstop-test")
+	t.Setenv("AGENTDECK_INSTANCE_ID", "inst-agy-midstop")
+	dataDir := filepath.Join(home, "agy-data")
+	t.Setenv("AGY_DATA_DIR", dataDir)
+	session.ClearUserConfigCache()
+	t.Cleanup(session.ClearUserConfigCache)
+
+	logsDir := filepath.Join(dataDir, "brain", "cid-mid-1", ".system_generated", "logs")
+	if err := os.MkdirAll(logsDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	transcriptPath := filepath.Join(logsDir, "transcript.jsonl")
+	if err := os.WriteFile(transcriptPath, []byte(`{"type":"PLANNER_RESPONSE","content":"DONE: intermediate"}`+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	payload := `{"hookEventName":"Stop","conversationId":"cid-mid-1","fullyIdle":false,"transcriptPath":` + jsonQuote(transcriptPath) + `}`
+	_ = captureStdout(t, func() {
+		runHookHandlerWithStdin(t, payload)
+	})
+	raw, err := os.ReadFile(filepath.Join(session.GetHooksDir(), "inst-agy-midstop.json"))
+	if err != nil {
+		t.Fatalf("read hook status file: %v", err)
+	}
+	var sf hookStatusFile
+	if err := json.Unmarshal(raw, &sf); err != nil {
+		t.Fatalf("unmarshal hook status: %v", err)
+	}
+	if sf.Status != "running" {
+		t.Fatalf("status = %q, want running", sf.Status)
+	}
+	if sf.DoneStatus != "" || sf.TranscriptPath != "" {
+		t.Fatalf("fullyIdle=false stop must not run done sentinel scan; got done=%q pending=%q", sf.DoneStatus, sf.TranscriptPath)
+	}
+	if sf.TurnSeq != 0 {
+		t.Fatalf("fullyIdle=false stop must not bump turn_seq; got %d", sf.TurnSeq)
+	}
+}
+
+func TestAgyHookHandler_CommsAndClaudeTurnEdgeExcludeAgy(t *testing.T) {
+	p := hookPayload{CamelHookEventName: "Stop"}
+	normalizeAgyHookPayload(&p)
+	if h, e, _, _ := commsSpoolEdge(p); h != "" || e != "" {
+		t.Fatalf("commsSpoolEdge(agy Stop without conversationId) = (%q, %q), want empty", h, e)
+	}
+	if edge := claudeTurnEdge(p); edge != "" {
+		t.Fatalf("claudeTurnEdge(agy Stop without conversationId) = %q, want empty", edge)
+	}
+}

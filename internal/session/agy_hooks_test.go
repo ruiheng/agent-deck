@@ -127,3 +127,51 @@ func TestRemoveAgyHooks_AndAutoInstallOptOut(t *testing.T) {
 		t.Fatal("expected AutoInstallAgyHooks to install once re-enabled")
 	}
 }
+
+func TestInjectAgyHooks_UpgradesLegacyBareStopWithoutDuplicate(t *testing.T) {
+	cfgDir := t.TempDir()
+	legacy := `{
+  "agent-deck": {
+    "SessionStart": [{ "type": "command", "command": "agent-deck hook-handler" }],
+    "PreInvocation": [{ "type": "command", "command": "agent-deck hook-handler" }],
+    "PostInvocation": [{ "type": "command", "command": "agent-deck hook-handler" }],
+    "Stop": [
+      { "type": "command", "command": "./user-stop.sh" },
+      { "type": "command", "command": "agent-deck hook-handler" }
+    ]
+  }
+}`
+	if err := os.WriteFile(filepath.Join(cfgDir, "hooks.json"), []byte(legacy), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if CheckAgyHooksInstalled(cfgDir) {
+		t.Fatal("CheckAgyHooksInstalled = true for legacy bare Stop hook, want false")
+	}
+
+	updated, err := InjectAgyHooks(cfgDir)
+	if err != nil {
+		t.Fatalf("InjectAgyHooks: %v", err)
+	}
+	if !updated {
+		t.Fatal("expected InjectAgyHooks to upgrade legacy Stop hook")
+	}
+	if !CheckAgyHooksInstalled(cfgDir) {
+		t.Fatal("CheckAgyHooksInstalled = false after upgrade")
+	}
+
+	raw, err := os.ReadFile(filepath.Join(cfgDir, "hooks.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var root map[string]map[string][]agyHookHandler
+	if err := json.Unmarshal(raw, &root); err != nil {
+		t.Fatal(err)
+	}
+	stopHandlers := root["agent-deck"]["Stop"]
+	if len(stopHandlers) != 2 {
+		t.Fatalf("Stop handlers count = %d, want 2 (1 custom + 1 upgraded agent-deck): %+v", len(stopHandlers), stopHandlers)
+	}
+	if stopHandlers[0].Command != "./user-stop.sh" || stopHandlers[1].Command != agentDeckAgyStopCommand {
+		t.Fatalf("unexpected Stop handlers after upgrade: %+v", stopHandlers)
+	}
+}

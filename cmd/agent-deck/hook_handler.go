@@ -164,7 +164,7 @@ func rawString(raw json.RawMessage) string {
 // aborted or failed run) it is a status edge. Every other harness is
 // status-only in P1.
 func commsSpoolEdge(p hookPayload) (harness, edge, text, prompt string) {
-	if isKimiHookPayload(p) {
+	if isKimiHookPayload(p) || isAgyHookPayload(p) {
 		return "", "", "", ""
 	}
 	turnID := rawString(p.TurnID)
@@ -532,18 +532,42 @@ func handleHookHandler() {
 	handleHookHandlerReceivedAt(time.Now())
 }
 
+// respondEmptyIfAgyStdin drains piped stdin when hook-handler exits early
+// (e.g. a standalone `agy` session outside agent-deck with no
+// AGENTDECK_INSTANCE_ID) and emits `{}` if the payload is an Antigravity hook,
+// so standalone `agy` never sees empty stdout on its global hooks.json entry.
+func respondEmptyIfAgyStdin() {
+	fi, err := os.Stdin.Stat()
+	if err != nil || (fi.Mode()&os.ModeCharDevice) != 0 {
+		return
+	}
+	data, err := io.ReadAll(io.LimitReader(os.Stdin, maxHookPayloadSize))
+	if err != nil || len(data) == 0 {
+		return
+	}
+	var payload hookPayload
+	if err := json.Unmarshal(data, &payload); err != nil {
+		return
+	}
+	if isAgyHookPayload(payload) {
+		fmt.Println("{}")
+	}
+}
+
 // Capture ordering before reading stdin or doing any event-specific work.
 func handleHookHandlerReceivedAt(receivedAt time.Time) {
 	startHookDeadline()
 	instanceID := os.Getenv("AGENTDECK_INSTANCE_ID")
 	if instanceID == "" {
-		// No instance ID means this Claude session isn't managed by agent-deck.
-		// Exit silently without error.
+		// No instance ID means this session isn't managed by agent-deck.
+		// Standalone agy still expects `{}` on stdout from global hooks.json.
+		respondEmptyIfAgyStdin()
 		return
 	}
 
 	// Validate instance ID to prevent path traversal via crafted env vars.
 	if !validInstanceID.MatchString(instanceID) || strings.Contains(instanceID, "..") {
+		respondEmptyIfAgyStdin()
 		return
 	}
 
@@ -672,7 +696,7 @@ func handleHookHandlerReceivedAt(receivedAt time.Time) {
 	}
 
 	scan := doneScanResult{}
-	if !isKimiHookPayload(payload) && isStopHookEvent(payload.HookEventName) {
+	if !isKimiHookPayload(payload) && !agySubtasksRunning && isStopHookEvent(payload.HookEventName) {
 		scan = detectDoneSentinel(data)
 	}
 	var pi piRunInfo
@@ -685,15 +709,17 @@ func handleHookHandlerReceivedAt(receivedAt time.Time) {
 	if claudeTurnEdge(payload) == "prompt" {
 		promptFrom = session.PromptSender(rawString(payload.Prompt))
 	}
+	prevAgyAnchor := ""
 	if isAgy && sessionID != "" {
+		prevAgyAnchor = session.ReadHookSessionAnchor(instanceID)
+	}
+	statusWritten := writeHookStatusFull(instanceID, status, sessionID, payload.HookEventName, payload.Cwd, hookPayloadPlatform(payload), payload.ClientType, scan, receivedAt, pi, promptFrom)
+	if statusWritten && isAgy && sessionID != "" && sessionID != prevAgyAnchor {
 		switch normalizeHookEventKey(payload.HookEventName) {
 		case "sessionstart", "preinvocation", "postinvocation":
-			if sessionID != session.ReadHookSessionAnchor(instanceID) {
-				persistAgyBindingFromHook(instanceID, sessionID, receivedAt)
-			}
+			persistAgyBindingFromHook(instanceID, sessionID, payload.Cwd, receivedAt)
 		}
 	}
-	writeHookStatusFull(instanceID, status, sessionID, payload.HookEventName, payload.Cwd, hookPayloadPlatform(payload), payload.ClientType, scan, receivedAt, pi, promptFrom)
 	if isKimiHookPayload(payload) {
 		return
 	}
@@ -888,20 +914,33 @@ func agyStopHookDrainEnabled() bool {
 	return session.CheckAgyHooksInstalled(session.GetAgyConfigDir())
 }
 
-func persistAgyBindingFromHook(instanceID, sessionID string, detectedAt time.Time) {
-	if instanceID == "" || sessionID == "" {
+func persistAgyBindingFromHook(instanceID, sessionID, cwd string, detectedAt time.Time) {
+	if instanceID == "" || !session.IsValidAgyConversationID(sessionID) {
 		return
 	}
-	storage, err := session.NewStorageWithProfile("")
-	if err != nil {
-		return
+	effective := session.GetEffectiveProfile("")
+	profiles := []string{effective}
+	if all, err := session.ListProfiles(); err == nil {
+		for _, p := range all {
+			if p != effective {
+				profiles = append(profiles, p)
+			}
+		}
 	}
-	defer func() { _ = storage.Close() }()
-	if db := storage.GetDB(); db != nil {
-		if err := db.WriteAntigravitySessionBinding(instanceID, sessionID, detectedAt); err != nil {
+	for _, profile := range profiles {
+		storage, err := session.NewStorageWithProfile(profile)
+		if err != nil {
+			continue
+		}
+		found, err := storage.PersistAntigravitySessionBindingFromHook(instanceID, sessionID, cwd, detectedAt)
+		_ = storage.Close()
+		if err != nil {
 			hookHandlerLog.Warn("agy_hook_session_bind_failed",
 				slog.String("instance", instanceID),
 				slog.String("error", err.Error()))
+		}
+		if found {
+			return
 		}
 	}
 }
@@ -992,9 +1031,9 @@ func rawBool(raw json.RawMessage) bool {
 
 // promptFrom is the sender of a tagged Claude prompt (UserPromptSubmit
 // only; "" otherwise).
-func writeHookStatusFull(instanceID, status, sessionID, event, cwd, platform, clientType string, scan doneScanResult, receivedAt time.Time, pi piRunInfo, promptFrom string) {
+func writeHookStatusFull(instanceID, status, sessionID, event, cwd, platform, clientType string, scan doneScanResult, receivedAt time.Time, pi piRunInfo, promptFrom string) bool {
 	if instanceID == "" || status == "" {
-		return
+		return false
 	}
 
 	hooksDir := getHooksDir()
@@ -1004,7 +1043,7 @@ func writeHookStatusFull(instanceID, status, sessionID, event, cwd, platform, cl
 			slog.String("instance", instanceID),
 			slog.String("error", err.Error()),
 		)
-		return
+		return false
 	}
 
 	sessionID = strings.TrimSpace(sessionID)
@@ -1038,7 +1077,7 @@ func writeHookStatusFull(instanceID, status, sessionID, event, cwd, platform, cl
 	if !receivedAt.IsZero() {
 		statusFile.ReceivedAt = receivedAt.UnixNano()
 	}
-	writeHookStatusFile(instanceID, statusFile, true)
+	return writeHookStatusFile(instanceID, statusFile, true)
 }
 
 // mergePiSettle records a pi run's identity in the status file its turn_end
@@ -1208,7 +1247,7 @@ func writeHookStatusFileLocked(instanceID string, statusFile hookStatusFile, mut
 	turnSeqPath := filepath.Join(hooksDir, filepath.Base(instanceID)+session.HookTurnSeqSuffix)
 	sidecarSeq := readHookTurnSeqFile(turnSeqPath)
 	statusFile.TurnSeq = max(previous.TurnSeq, sidecarSeq)
-	if isTurnSeqEvent(statusFile.Event) {
+	if isTurnSeqEvent(statusFile.Event) && !(isStopHookEvent(statusFile.Event) && statusFile.Status == "running") {
 		statusFile.TurnSeq++
 	}
 	if normalizeHookEventKey(statusFile.Event) == "userpromptsubmit" {

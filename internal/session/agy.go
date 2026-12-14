@@ -1,9 +1,12 @@
 package session
 
 import (
+	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"al.essio.dev/pkg/shellescape"
 
@@ -93,7 +96,7 @@ func (i *Instance) SetAgyOptions(opts *AgyOptions) error {
 
 // EffectiveAgySessionID returns the bound Antigravity conversation ID for this
 // instance, preferring AntigravitySessionID (and explicit --conversation flags)
-// and falling back to legacy custom-tool GenericSessionID.
+// and falling back to legacy custom-tool GenericSessionID unless cleared.
 func (i *Instance) EffectiveAgySessionID() string {
 	if i == nil {
 		return ""
@@ -101,19 +104,89 @@ func (i *Instance) EffectiveAgySessionID() string {
 	if id := i.effectiveAntigravitySessionID(); id != "" {
 		return id
 	}
-	return strings.TrimSpace(i.GenericSessionID)
+	i.mu.RLock()
+	cleared := i.antigravitySessionCleared
+	generic := strings.TrimSpace(i.GenericSessionID)
+	i.mu.RUnlock()
+	if cleared {
+		return ""
+	}
+	return generic
+}
+
+// PersistAntigravitySessionBindingFromHook validates and persists an Antigravity
+// hook conversation ID onto an existing Antigravity instance row in this storage.
+// It refuses invalid IDs, non-Antigravity instances, foreign-cwd hooks, and
+// unbacked overwrites of an already-bound conversation ID.
+func (s *Storage) PersistAntigravitySessionBindingFromHook(id, sessionID, cwd string, detectedAt time.Time) (bool, error) {
+	sessionID = strings.TrimSpace(sessionID)
+	if id == "" || !IsValidAgyConversationID(sessionID) {
+		return false, nil
+	}
+	normalized, err := normalizeToolSessionID(FieldAntigravitySessionID, sessionID)
+	if err != nil || normalized != sessionID {
+		return false, nil
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.db == nil {
+		return false, fmt.Errorf("storage database not initialized")
+	}
+	row, err := s.db.LoadInstanceByID(id)
+	if err != nil {
+		return false, err
+	}
+	if row == nil {
+		return false, nil
+	}
+	if !IsAntigravityTool(row.Tool) {
+		return true, nil
+	}
+	var extraPaths []string
+	if len(row.ToolData) > 0 {
+		var td struct {
+			AdditionalPaths []string `json:"additional_paths"`
+		}
+		if json.Unmarshal(row.ToolData, &td) == nil {
+			extraPaths = td.AdditionalPaths
+		}
+	}
+	probe := &Instance{
+		ProjectPath:     row.ProjectPath,
+		WorktreePath:    row.WorktreePath,
+		AdditionalPaths: extraPaths,
+	}
+	if probe.hookCwdIsForeign(cwd) {
+		return true, nil
+	}
+	existing := ReadAntigravitySessionIDFromToolData(row.ToolData)
+	if existing == sessionID {
+		return true, nil
+	}
+	if existing != "" && !antigravityConversationExistsOnDisk(sessionID) {
+		return true, nil
+	}
+	return true, s.db.WriteAntigravitySessionBinding(id, sessionID, detectedAt)
 }
 
 // IsValidAgyConversationID reports whether id is a well-formed Antigravity
-// conversation identifier safe to pass directly to `--conversation <id>`.
-// Accepts 1..128 characters from `[a-zA-Z0-9._-]`.
+// conversation identifier safe to pass directly to `--conversation <id>` and
+// join as a single path segment. Accepts 1..128 characters starting with an
+// ASCII alphanumeric followed by `[a-zA-Z0-9._-]`.
 func IsValidAgyConversationID(id string) bool {
 	trimmed := strings.TrimSpace(id)
 	if trimmed == "" || len(trimmed) > 128 {
 		return false
 	}
-	for _, r := range trimmed {
+	for idx, r := range trimmed {
 		isAlphaNum := (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9')
+		if idx == 0 {
+			if !isAlphaNum {
+				return false
+			}
+			continue
+		}
 		if !isAlphaNum && r != '.' && r != '_' && r != '-' {
 			return false
 		}
@@ -148,17 +221,15 @@ func (i *Instance) agyOptionFlagsFor(baseCommand string, opts *AgyOptions) strin
 		dangerous = opts.DangerousMode
 		sandbox = opts.Sandbox
 		extraArgs = opts.ExtraArgs
-	}
-	if model == "" || effort == "" {
-		if userConfig, err := LoadUserConfig(); err == nil && userConfig != nil {
-			eff := userConfig.EffectiveAntigravitySettings()
-			if model == "" {
-				model = strings.TrimSpace(eff.DefaultModel)
-			}
-			if effort == "" {
-				effort = strings.TrimSpace(eff.Effort)
-			}
-		}
+	} else if userConfig, err := LoadUserConfig(); err == nil && userConfig != nil {
+		eff := userConfig.EffectiveAntigravitySettings()
+		model = strings.TrimSpace(eff.DefaultModel)
+		effort = strings.TrimSpace(eff.Effort)
+		mode = strings.TrimSpace(eff.Mode)
+		agent = strings.TrimSpace(eff.Agent)
+		dangerous = eff.DangerousMode
+		sandbox = eff.Sandbox
+		extraArgs = eff.ExtraArgs
 	}
 
 	var b strings.Builder

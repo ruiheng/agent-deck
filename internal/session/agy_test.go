@@ -219,11 +219,45 @@ extra_args = ["--remote-control", "--project", "my proj"]
 				t.Fatalf("NewAgyOptions defaults mismatch: %+v", defaults)
 			}
 
+			// Instance with no explicit ToolOptions inherits all [antigravity]/[agy] config defaults.
+			instDefault := NewInstanceWithTool("agy-default", t.TempDir(), "antigravity")
+			defaultCmd := instDefault.buildAntigravityResumeCommand()
+			for _, want := range []string{
+				"--model gemini-2.5-pro",
+				"--effort high",
+				"--mode plan",
+				"--agent architect",
+				"--dangerously-skip-permissions",
+				"--sandbox",
+				"--remote-control",
+				"--project 'my proj'",
+			} {
+				if !strings.Contains(defaultCmd, want) {
+					t.Errorf("default command missing %q, got:\n%s", want, defaultCmd)
+				}
+			}
+
+			// Explicit ClearLaunchModel() clears --model even when default_model is configured.
+			if err := instDefault.ClearLaunchModel(); err != nil {
+				t.Fatalf("ClearLaunchModel: %v", err)
+			}
+			if clearedCmd := instDefault.buildAntigravityResumeCommand(); strings.Contains(clearedCmd, "--model") {
+				t.Fatalf("ClearLaunchModel() must not re-inject default_model, got: %q", clearedCmd)
+			}
+			if err := instDefault.ApplyLaunchReasoningEffort(""); err != nil {
+				t.Fatalf("ApplyLaunchReasoningEffort(\"\"): %v", err)
+			}
+			if clearedEffortCmd := instDefault.buildAntigravityResumeCommand(); strings.Contains(clearedEffortCmd, "--effort") {
+				t.Fatalf("ApplyLaunchReasoningEffort(\"\") must not re-inject global effort, got: %q", clearedEffortCmd)
+			}
+
 			inst := NewInstanceWithTool("agy-ext", t.TempDir(), "antigravity")
 			inst.ParentProjectPath = "/parent/dir one"
 			inst.AdditionalPaths = []string{"/extra/repo two"}
 			if err := inst.SetAgyOptions(&AgyOptions{
 				SessionMode:   "new",
+				Model:         "gemini-2.5-pro",
+				Effort:        "high",
 				Mode:          "accept-edits",
 				DangerousMode: true,
 				Sandbox:       true,
@@ -285,7 +319,7 @@ func TestIsValidAgyConversationID(t *testing.T) {
 			t.Errorf("IsValidAgyConversationID(%q) = false, want true", id)
 		}
 	}
-	invalid := []string{"", "   ", "bad id", "bad;rm", "quote'id", strings.Repeat("a", 129)}
+	invalid := []string{"", "   ", ".", "..", ".hidden", "-flag", "--conversation", "bad id", "bad;rm", "quote'id", strings.Repeat("a", 129)}
 	for _, id := range invalid {
 		if IsValidAgyConversationID(id) {
 			t.Errorf("IsValidAgyConversationID(%q) = true, want false", id)
@@ -445,5 +479,217 @@ resume_flag = "--conversation"
 	lines = waitForLines(2)
 	if !strings.Contains(lines[1], "--conversation d3dc19a4-901b-407c-ab0f-ca7c79e9ba00") {
 		t.Fatalf("Restart() launched agy with %q, want --conversation d3dc19a4-901b-407c-ab0f-ca7c79e9ba00", lines[1])
+	}
+}
+
+func TestClaudeConfigDirs_ExcludesAgyDataDir(t *testing.T) {
+	agyDir := t.TempDir()
+	t.Setenv("AGY_DATA_DIR", agyDir)
+	cleanAgy := filepath.Clean(agyDir)
+	for _, dir := range ClaudeConfigDirs() {
+		if filepath.Clean(dir) == cleanAgy {
+			t.Fatalf("ClaudeConfigDirs() leaked AGY_DATA_DIR %q: %v", agyDir, ClaudeConfigDirs())
+		}
+	}
+	transcript := filepath.Join(agyDir, "brain", "conv-1", ".system_generated", "logs", "transcript.jsonl")
+	if err := os.MkdirAll(filepath.Dir(transcript), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(transcript, []byte(`{"type":"PLANNER_RESPONSE","content":"ok"}`+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := ValidateTranscriptPath(transcript); !ok {
+		t.Fatalf("ValidateTranscriptPath(%q) = false, want true", transcript)
+	}
+}
+
+func TestAgyTranscriptPath_RejectsTraversalAndSymlinkEscape(t *testing.T) {
+	dataDir := t.TempDir()
+	t.Setenv("AGY_DATA_DIR", dataDir)
+
+	// Path traversal via ".."
+	traversal := NewInstanceWithTool("agy-trav", t.TempDir(), "antigravity")
+	traversal.AntigravitySessionID = ".."
+	if got := AgyTranscriptPath(traversal); got != "" {
+		t.Fatalf("AgyTranscriptPath(..) = %q, want empty", got)
+	}
+
+	// Symlink escape outside AGY_DATA_DIR
+	secret := filepath.Join(t.TempDir(), "secret.txt")
+	if err := os.WriteFile(secret, []byte(`{"type":"PLANNER_RESPONSE","content":"secret"}`+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	logsDir := filepath.Join(dataDir, "brain", "conv-sym-1", ".system_generated", "logs")
+	if err := os.MkdirAll(logsDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(secret, filepath.Join(logsDir, "transcript.jsonl")); err != nil {
+		t.Fatal(err)
+	}
+	symInst := NewInstanceWithTool("agy-sym", t.TempDir(), "antigravity")
+	symInst.AntigravitySessionID = "conv-sym-1"
+	if got := AgyTranscriptPath(symInst); got != "" {
+		t.Fatalf("AgyTranscriptPath(symlink) = %q, want empty", got)
+	}
+}
+
+func TestAntigravityDataDir_HonorsAgyDataDirEnv(t *testing.T) {
+	dataDir := t.TempDir()
+	t.Setenv("AGY_DATA_DIR", dataDir)
+	if got := antigravityDataDir(); got != dataDir {
+		t.Fatalf("antigravityDataDir() = %q, want %q", got, dataDir)
+	}
+	convDir := filepath.Join(dataDir, "conversations")
+	if err := os.MkdirAll(convDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(convDir, "conv-env-1.db"), []byte("db"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if !antigravityConversationExistsOnDisk("conv-env-1") {
+		t.Fatal("antigravityConversationExistsOnDisk did not honor AGY_DATA_DIR")
+	}
+}
+
+func TestLegacyToolsAgy_DoesNotLeakIntoCustomRegistry(t *testing.T) {
+	reg := Init(map[string]ToolDef{
+		"agy": {Command: "/custom/bin/agy", Icon: "✨"},
+	})
+	if def := reg.GetCustom("agy"); def != nil {
+		t.Fatalf("GetCustom(\"agy\") = %+v, want nil (must not shadow built-in antigravity)", def)
+	}
+	if got := reg.Get("agy"); got == nil || got.Command != "antigravity" {
+		t.Fatalf("Registry.Get(\"agy\") = %+v, want built-in antigravity def", got)
+	}
+	for _, name := range reg.CustomNames() {
+		if name == "agy" {
+			t.Fatalf("CustomNames() leaked \"agy\": %v", reg.CustomNames())
+		}
+	}
+}
+
+func TestRestartFresh_ClearsContinueModeAndLegacyGenericSessionID(t *testing.T) {
+	inst := NewInstanceWithTool("agy-cont-fresh", t.TempDir(), "agy")
+	inst.GenericSessionID = "legacy-conv-42"
+	if err := inst.SetAgyOptions(&AgyOptions{SessionMode: "continue", DangerousMode: true}); err != nil {
+		t.Fatal(err)
+	}
+	if got := inst.EffectiveAgySessionID(); got != "legacy-conv-42" {
+		t.Fatalf("EffectiveAgySessionID before clear = %q, want legacy-conv-42", got)
+	}
+
+	inst.clearSessionBindingForFreshStart()
+	if got := inst.EffectiveAgySessionID(); got != "" {
+		t.Fatalf("EffectiveAgySessionID after clear = %q, want empty", got)
+	}
+	opts := inst.GetAgyOptions()
+	if opts == nil || opts.SessionMode != "new" || !opts.DangerousMode {
+		t.Fatalf("AgyOptions after fresh clear = %+v, want SessionMode=new and DangerousMode=true", opts)
+	}
+	if cmd := inst.buildAntigravityResumeCommand(); strings.Contains(cmd, "--continue") || strings.Contains(cmd, "--conversation") {
+		t.Fatalf("fresh resume command must not contain --continue or --conversation, got: %q", cmd)
+	}
+}
+
+func TestForkAntigravity_PreservesAgyOptionsAndSupportsLegacyGenericID(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	dataDir := filepath.Join(home, "agy-data")
+	t.Setenv("AGY_DATA_DIR", dataDir)
+	restore := resetUserConfigCache(t, &UserConfig{})
+	defer restore()
+
+	convDir := filepath.Join(dataDir, "conversations")
+	if err := os.MkdirAll(convDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(convDir, "legacy-fork-1.db"), []byte("db"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	inst := NewInstanceWithTool("agy-legacy-fork", t.TempDir(), "agy")
+	inst.Command = "agy"
+	inst.GenericSessionID = "legacy-fork-1"
+	inst.InstructionsFiles = []string{"AGENTS.md"}
+	if err := inst.SetAgyOptions(&AgyOptions{
+		SessionMode:   "continue",
+		Effort:        "high",
+		Mode:          "plan",
+		DangerousMode: true,
+		Sandbox:       true,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	if !inst.CanForkAntigravity() {
+		t.Fatal("CanForkAntigravity() = false for legacy tool=\"agy\" with GenericSessionID, want true")
+	}
+	forked, cmd, err := inst.CreateForkedAntigravityInstanceWithOptions("agy-child", "", nil)
+	if err != nil {
+		t.Fatalf("CreateForkedAntigravityInstanceWithOptions: %v", err)
+	}
+	for _, want := range []string{"--effort high", "--mode plan", "--dangerously-skip-permissions", "--sandbox", "--conversation legacy-fork-1"} {
+		if !strings.Contains(cmd, want) {
+			t.Errorf("fork command missing %q: %q", want, cmd)
+		}
+	}
+	forkOpts := forked.GetAgyOptions()
+	if forkOpts == nil || forkOpts.Effort != "high" || forkOpts.Mode != "plan" || !forkOpts.DangerousMode || !forkOpts.Sandbox {
+		t.Fatalf("forked AgyOptions did not preserve parent options: %+v", forkOpts)
+	}
+	if forkOpts.SessionMode != "" && forkOpts.SessionMode != "new" {
+		t.Fatalf("forked SessionMode = %q, want stripped", forkOpts.SessionMode)
+	}
+	if len(forked.InstructionsFiles) != 1 || forked.InstructionsFiles[0] != "AGENTS.md" {
+		t.Fatalf("forked InstructionsFiles = %v, want [AGENTS.md]", forked.InstructionsFiles)
+	}
+}
+
+func TestUpdateHookStatus_AntigravityRejectsInvalidAndUnbackedRestoresHook(t *testing.T) {
+	dataDir := t.TempDir()
+	t.Setenv("AGY_DATA_DIR", dataDir)
+
+	projectDir := t.TempDir()
+	inst := NewInstanceWithTool("agy-hook-guard", projectDir, "antigravity")
+	t0 := time.Now().Add(-10 * time.Second)
+	inst.UpdateHookStatus(&HookStatus{
+		Status:    "running",
+		Event:     "PreInvocation",
+		SessionID: "conv-valid-1",
+		Cwd:       projectDir,
+		UpdatedAt: t0,
+	})
+	if inst.AntigravitySessionID != "conv-valid-1" {
+		t.Fatalf("initial bind = %q, want conv-valid-1", inst.AntigravitySessionID)
+	}
+
+	// Invalid ID (e.g. "..") must be rejected AND restore prior hook status.
+	inst.UpdateHookStatus(&HookStatus{
+		Status:    "waiting",
+		Event:     "Stop",
+		SessionID: "..",
+		Cwd:       projectDir,
+		UpdatedAt: time.Now(),
+	})
+	if inst.AntigravitySessionID != "conv-valid-1" {
+		t.Fatalf("invalid hook clobbered AntigravitySessionID to %q", inst.AntigravitySessionID)
+	}
+	if got, _ := inst.GetHookStatus(); got != "running" {
+		t.Fatalf("invalid hook did not restore hookStatus; got %q, want running", got)
+	}
+
+	// Unbacked rebind over existing AntigravitySessionID must be rejected AND restore prior hook status.
+	inst.UpdateHookStatus(&HookStatus{
+		Status:    "waiting",
+		Event:     "Stop",
+		SessionID: "conv-unbacked-2",
+		Cwd:       projectDir,
+		UpdatedAt: time.Now(),
+	})
+	if inst.AntigravitySessionID != "conv-valid-1" {
+		t.Fatalf("unbacked hook clobbered AntigravitySessionID to %q", inst.AntigravitySessionID)
+	}
+	if got, _ := inst.GetHookStatus(); got != "running" {
+		t.Fatalf("unbacked hook did not restore hookStatus; got %q, want running", got)
 	}
 }
