@@ -125,9 +125,21 @@ var byName = func() map[string]Row {
 // Rows returns a copy of the registry.
 func Rows() []Row { return append([]Row(nil), rows...) }
 
-// Lookup returns the row registered under name (exact, lowercase).
+func canonicalToolName(name string) string {
+	switch strings.ToLower(strings.TrimSpace(name)) {
+	case "agy":
+		return "antigravity"
+	case "opencode2":
+		return "opencode"
+	default:
+		return strings.ToLower(strings.TrimSpace(name))
+	}
+}
+
+// Lookup returns the row registered under name (exact, lowercase, with built-in
+// aliases resolved).
 func Lookup(name string) (Row, bool) {
-	r, ok := byName[name]
+	r, ok := byName[canonicalToolName(name)]
 	return r, ok
 }
 
@@ -135,7 +147,7 @@ func Lookup(name string) (Row, bool) {
 // User-defined tools and unknown names get the custom row. A wrapper tool
 // with compatible_with = "claude" should be looked up by that built-in name.
 func Coverage(tool string) Row {
-	if r, ok := byName[strings.ToLower(strings.TrimSpace(tool))]; ok {
+	if r, ok := byName[canonicalToolName(tool)]; ok {
 		return r
 	}
 	return byName[CustomHarness]

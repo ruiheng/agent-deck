@@ -1095,6 +1095,8 @@ func (d *NewDialog) previewRecentSession(rs *statedb.RecentSessionRow) {
 	d.commandCursor = 0
 	d.commandInput.SetValue("")
 	d.modelInput.SetValue("")
+	d.reasoningEffort = ""
+	d.agyOptions.ResetStartPrompt()
 
 	// Set command/tool.
 	if rs.Tool == "" || rs.Tool == "shell" {
@@ -1123,6 +1125,10 @@ func (d *NewDialog) previewRecentSession(rs *statedb.RecentSessionRow) {
 			permissionMode = userConfig.Kimi.PermissionMode
 		}
 		d.kimiOptions.SetDefaults(permissionMode)
+	}
+	if session.IsAntigravityTool(rs.Tool) {
+		userConfig, _ := session.LoadUserConfig()
+		d.agyOptions.SetDefaults(session.NewAgyOptions(userConfig))
 	}
 
 	// Apply tool-specific options
@@ -1635,7 +1641,7 @@ func (d *NewDialog) modelInputHint() string {
 		return "Primary model; use OMP Options below for multi-model and role routing"
 	case session.IsCodexCompatible(cmd):
 		return "Examples: gpt-6-sol, gpt-6-luna, gpt-5.6-sol, gpt-5.5"
-	case session.IsAntigravityCompatible(cmd):
+	case session.IsAntigravityTool(cmd):
 		return "Examples: gemini-4-carbon-high, gemini-3.8-flash-high, claude-sonnet-5-5-high"
 	default:
 		return ""
@@ -3076,7 +3082,7 @@ func (d *NewDialog) Update(msg tea.Msg) (*NewDialog, tea.Cmd) {
 		case "y":
 			if !d.isTextInputFocused() {
 				selectedCmd := d.GetSelectedCommand()
-				if cur == focusCommand && (selectedCmd == "gemini" || selectedCmd == "codex" || selectedCmd == "hermes" || selectedCmd == "kimi" || session.IsAntigravityTool(selectedCmd)) && d.toolOptions != nil {
+				if cur == focusCommand && (selectedCmd == "gemini" || selectedCmd == "codex" || selectedCmd == "hermes" || selectedCmd == "kimi" || d.toolKind(selectedCmd) == "antigravity") && d.toolOptions != nil {
 					d.toolOptions.Update(msg)
 					return d, nil
 				}
@@ -3880,7 +3886,7 @@ func (d *NewDialog) View() string {
 		// options) and whenever the line would not fit on one row.
 		selectedCmd := d.GetSelectedCommand()
 		extras := []string{"w worktree", "s sandbox"}
-		if selectedCmd == "gemini" || selectedCmd == "codex" || selectedCmd == "hermes" || selectedCmd == "kimi" || session.IsAntigravityTool(selectedCmd) {
+		if selectedCmd == "gemini" || selectedCmd == "codex" || selectedCmd == "hermes" || selectedCmd == "kimi" || d.toolKind(selectedCmd) == "antigravity" {
 			extras = append(extras, "y yolo")
 		}
 		if d.firstSession {
@@ -4427,7 +4433,7 @@ func (d *NewDialog) toolKind(name string) string {
 		if session.IsCodexCompatible(name) {
 			return "codex"
 		}
-		if session.IsAntigravityCompatible(name) {
+		if session.IsAntigravityTool(name) {
 			return "antigravity"
 		}
 		return name
@@ -4462,6 +4468,7 @@ func (d *NewDialog) SetRemoteCreationCatalog(catalog *session.RemoteCreationCata
 	d.kimiOptions.SetDefaults(catalog.KimiPermissionMode)
 	agyYolo := catalog.Defaults["antigravity_yolo"] || catalog.Defaults["agy_yolo"]
 	d.agyOptions.SetDefaults(&session.AgyOptions{SessionMode: "new", DangerousMode: agyYolo})
+	d.agyOptions.ResetStartPrompt()
 	d.presetCommands = nil
 	if catalog.Legacy {
 		d.presetCommands = buildPresetCommands()

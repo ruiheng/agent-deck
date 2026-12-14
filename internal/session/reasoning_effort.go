@@ -75,7 +75,7 @@ func LaunchModelEffortsForTool(tool string) map[string][]string {
 func staticReasoningEffortsForTool(tool string) []string {
 	var efforts []string
 	switch {
-	case IsClaudeCompatible(tool), IsAntigravityCompatible(tool):
+	case IsClaudeCompatible(tool), IsAntigravityTool(tool):
 		efforts = claudeReasoningEfforts
 	case IsCodexCompatible(tool):
 		efforts = codexReasoningEfforts

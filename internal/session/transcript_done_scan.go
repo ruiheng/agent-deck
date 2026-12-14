@@ -83,28 +83,15 @@ func ValidateTranscriptPath(path string) (string, bool) {
 
 // ClaudeConfigDirs returns the Claude config dirs agent-deck knows of
 // (~/.claude, $CLAUDE_CONFIG_DIR, account slots, global, conductor and
-// group config dirs), without the worker-scratch root.
+// group config dirs), without worker-scratch or non-Claude tool roots.
 func ClaudeConfigDirs() []string {
-	scratch := filepath.Clean(workerScratchDirRoot())
-	var out []string
-	for _, r := range transcriptRoots() {
-		if r != scratch {
-			out = append(out, r)
-		}
-	}
-	return out
+	return claudeTranscriptRoots()
 }
 
-// transcriptRoots returns the absolute, cleaned directories a Claude Code
-// transcript may legitimately live under: ~/.claude, $CLAUDE_CONFIG_DIR (the
-// hook handler inherits it from the session), every [profiles.<name>.claude]
-// config_dir account slot, the global [claude].config_dir, every
-// [conductors.<name>.claude] and [groups."<path>".claude] config_dir (the
-// same dirs resolveClaudeConfigDir can launch a session under; review round
-// 2, P2-C), and the worker-scratch root (whose per-session homes symlink
-// `projects` back into the owning config dir). Empty when the home directory
-// cannot be resolved.
-func transcriptRoots() []string {
+// claudeTranscriptRoots returns the absolute, cleaned directories a Claude Code
+// transcript may legitimately live under (without worker-scratch or non-Claude
+// tool data roots). Empty when the home directory cannot be resolved.
+func claudeTranscriptRoots() []string {
 	home, err := os.UserHomeDir()
 	if err != nil || strings.TrimSpace(home) == "" {
 		return nil
@@ -136,6 +123,32 @@ func transcriptRoots() []string {
 		for _, g := range cfg.Groups {
 			add(g.Claude.ConfigDir)
 		}
+	}
+	return roots
+}
+
+// transcriptRoots returns every allowed transcript root for ValidateTranscriptPath:
+// all Claude config dirs, the worker-scratch root, and Antigravity's data dir.
+func transcriptRoots() []string {
+	roots := claudeTranscriptRoots()
+	if len(roots) == 0 {
+		return nil
+	}
+	seen := make(map[string]bool, len(roots)+2)
+	for _, r := range roots {
+		seen[r] = true
+	}
+	add := func(dir string) {
+		dir = strings.TrimSpace(dir)
+		if dir == "" {
+			return
+		}
+		dir = filepath.Clean(ExpandPath(dir))
+		if !filepath.IsAbs(dir) || seen[dir] {
+			return
+		}
+		seen[dir] = true
+		roots = append(roots, dir)
 	}
 	add(workerScratchDirRoot())
 	add(GetAgyDataDir())

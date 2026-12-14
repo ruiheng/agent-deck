@@ -33,10 +33,21 @@ func (i *Instance) applyAntigravityModel(model string) error {
 	return nil
 }
 
-// clearAntigravityModel removes --model from the launch command, so agy falls
-// back to the model chosen in its own /model menu.
+// clearAntigravityModel removes --model from the launch command and per-session
+// AgyOptions so agy falls back to the model chosen in its own /model menu.
 func (i *Instance) clearAntigravityModel() error {
-	if opts := i.GetAgyOptions(); opts != nil && opts.Model != "" {
+	if opts := i.GetAgyOptions(); opts != nil {
+		if opts.Model != "" {
+			opts.Model = ""
+			if err := i.SetAgyOptions(opts); err != nil {
+				return err
+			}
+		}
+	} else if userConfig, err := LoadUserConfig(); err == nil && userConfig != nil &&
+		strings.TrimSpace(userConfig.EffectiveAntigravitySettings().DefaultModel) != "" {
+		// Persist an explicit empty model override so [antigravity].default_model
+		// does not silently re-inject --model on the next launch/restart.
+		opts = NewAgyOptions(userConfig)
 		opts.Model = ""
 		if err := i.SetAgyOptions(opts); err != nil {
 			return err

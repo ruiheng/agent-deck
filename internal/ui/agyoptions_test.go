@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/asheshgoplani/agent-deck/internal/session"
+	"github.com/asheshgoplani/agent-deck/internal/statedb"
 	tea "github.com/charmbracelet/bubbletea"
 )
 
@@ -250,5 +251,56 @@ extra_args = ["--remote-control"]
 	d.Show()
 	if got := d.GetAgyStartPrompt(); got != "" {
 		t.Fatalf("Show() must reset Start prompt across openings, got %q", got)
+	}
+}
+
+func TestNewDialog_PreviewRecentSession_ResetsAgyOptionsEffortAndStartPrompt(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	session.ClearUserConfigCache()
+	t.Cleanup(session.ClearUserConfigCache)
+
+	d := NewNewDialog()
+	d.Show()
+
+	rawWithOpts, err := session.MarshalToolOptions(&session.AgyOptions{
+		SessionMode:          "resume",
+		ResumeConversationID: "conv-prev-1",
+		Model:                "gemini-4-carbon-high",
+		Effort:               "high",
+		Mode:                 "plan",
+		DangerousMode:        true,
+		Sandbox:              true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	d.agyOptions.SetStartPrompt("ephemeral prompt")
+	d.previewRecentSession(&statedb.RecentSessionRow{
+		Title:       "agy-with-opts",
+		ProjectPath: home,
+		Tool:        "antigravity",
+		ToolOptions: rawWithOpts,
+	})
+	if got := d.GetAgyStartPrompt(); got != "" {
+		t.Fatalf("previewRecentSession leaked startPrompt = %q", got)
+	}
+	if !d.GetAgyYoloMode() || d.reasoningEffort != "high" {
+		t.Fatalf("expected previewed opts/effort applied, yolo=%v effort=%q", d.GetAgyYoloMode(), d.reasoningEffort)
+	}
+
+	// Switch to a recent Antigravity session with empty ToolOptions ("{}") — must reset prior options & effort.
+	d.previewRecentSession(&statedb.RecentSessionRow{
+		Title:       "agy-plain",
+		ProjectPath: home,
+		Tool:        "antigravity",
+		ToolOptions: []byte("{}"),
+	})
+	opts := d.GetAgyOptions()
+	if opts.DangerousMode || opts.Sandbox || opts.Mode != "" || opts.SessionMode != "new" || opts.ResumeConversationID != "" {
+		t.Fatalf("previewRecentSession leaked prior AgyOptions into plain session: %+v", opts)
+	}
+	if d.reasoningEffort != "" {
+		t.Fatalf("previewRecentSession leaked prior reasoningEffort = %q, want empty", d.reasoningEffort)
 	}
 }

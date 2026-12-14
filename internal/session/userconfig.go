@@ -5746,6 +5746,9 @@ func GetToolCommand(toolName string) string {
 		if command := strings.TrimSpace(config.Tools["antigravity"].Command); command != "" {
 			return command
 		}
+		if command := strings.TrimSpace(config.Tools["agy"].Command); command != "" {
+			return command
+		}
 		return "agy"
 	case "opencode":
 		if config.OpenCode.Command != "" {

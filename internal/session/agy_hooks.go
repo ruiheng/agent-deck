@@ -267,14 +267,19 @@ func agyHooksAlreadyInstalled(top jsonObject) bool {
 		if err := json.Unmarshal(rawEvent, &handlers); err != nil {
 			return false
 		}
-		found := false
+		exactCount := 0
+		totalAgentDeck := 0
 		for _, h := range handlers {
-			if rawHookCommandContains(h, spec.command) {
-				found = true
-				break
+			isExact := rawHookCommandContains(h, spec.command)
+			isAny := isExact || rawHookCommandContains(h, agentDeckAgyHookCommand) || rawHookCommandContains(h, agentDeckAgyStopCommand)
+			if isExact {
+				exactCount++
+			}
+			if isAny {
+				totalAgentDeck++
 			}
 		}
-		if !found {
+		if exactCount != 1 || totalAgentDeck != 1 {
 			return false
 		}
 	}
@@ -288,16 +293,35 @@ func mergeAgyHookEvent(entry jsonObject, event, command string) (json.RawMessage
 			return nil, err
 		}
 	}
-	for _, h := range handlers {
-		if rawHookCommandContains(h, command) {
-			return mustMarshal(handlers), nil
-		}
-	}
-	handlers = append(handlers, mustMarshal(agyHookHandler{
+	// Preserve non-agent-deck handlers and keep at most one agent-deck handler
+	// with the desired command, upgrading any legacy/duplicate entries in place.
+	desired := mustMarshal(agyHookHandler{
 		Type:    "command",
 		Command: command,
-	}))
-	return mustMarshal(handlers), nil
+	})
+	var merged []json.RawMessage
+	placed := false
+	for _, h := range handlers {
+		isExact := rawHookCommandContains(h, command)
+		isAgentDeck := isExact || rawHookCommandContains(h, agentDeckAgyHookCommand) || rawHookCommandContains(h, agentDeckAgyStopCommand)
+		if !isAgentDeck {
+			merged = append(merged, h)
+			continue
+		}
+		if placed {
+			continue
+		}
+		if isExact {
+			merged = append(merged, h)
+		} else {
+			merged = append(merged, desired)
+		}
+		placed = true
+	}
+	if !placed {
+		merged = append(merged, desired)
+	}
+	return mustMarshal(merged), nil
 }
 
 func removeAgentDeckFromAgyEvent(handlers []json.RawMessage) ([]json.RawMessage, bool) {

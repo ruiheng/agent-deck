@@ -57,7 +57,7 @@ func modelProbeKind(tool string) string {
 	if IsCodexCompatible(tool) {
 		return "codex"
 	}
-	if IsAntigravityCompatible(tool) {
+	if IsAntigravityTool(tool) {
 		return "antigravity"
 	}
 	return tool
@@ -149,7 +149,7 @@ func staticModelIDsForTool(tool string) []string {
 			"kimi-code/kimi-for-coding",
 			"kimi-code/kimi-for-coding-highspeed",
 		}
-	case IsAntigravityCompatible(tool):
+	case IsAntigravityTool(tool):
 		return []string{
 			"gemini-4-carbon-medium",
 			"gemini-4-carbon-high",

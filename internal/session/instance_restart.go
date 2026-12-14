@@ -125,11 +125,13 @@ func (i *Instance) clearSessionBindingForFreshStart() error {
 	}
 
 	if IsAntigravityTool(i.Tool) {
-		// Drop the binding, its timestamp and the launch-recorded tmux env so
-		// a fresh restart opens a new conversation instead of resuming the old.
+		// Drop the binding, its timestamp, legacy GenericSessionID, and any
+		// persisted continue/resume mode so a fresh restart opens a new
+		// conversation instead of resuming the old one.
 		i.mu.Lock()
 		hadBinding := i.AntigravitySessionID != ""
 		i.AntigravitySessionID = ""
+		i.GenericSessionID = ""
 		i.AntigravityDetectedAt = time.Time{}
 		i.antigravityForkParentID = ""
 		i.antigravityPendingID = ""
@@ -138,6 +140,12 @@ func (i *Instance) clearSessionBindingForFreshStart() error {
 		i.antigravitySessionCleared = true
 		tmuxSess := i.tmuxSession
 		i.mu.Unlock()
+		if opts := i.GetAgyOptions(); opts != nil &&
+			(opts.SessionMode == "continue" || opts.SessionMode == "resume" || opts.ResumeConversationID != "") {
+			opts.SessionMode = "new"
+			opts.ResumeConversationID = ""
+			_ = i.SetAgyOptions(opts)
+		}
 		if tmuxSess != nil {
 			_ = tmuxSess.UnsetEnvironment("ANTIGRAVITY_SESSION_ID")
 		}

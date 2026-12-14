@@ -215,6 +215,16 @@ func TestCoverageFallsBackToCustom(t *testing.T) {
 			t.Errorf("Coverage(%q) = %+v, want the claude row", tool, got)
 		}
 	}
+	agy, ok := Lookup("antigravity")
+	if !ok {
+		t.Fatal("Lookup(\"antigravity\") not found")
+	}
+	if got, ok := Lookup("agy"); !ok || got != agy {
+		t.Errorf("Lookup(\"agy\") = (%+v, %v), want antigravity row", got, ok)
+	}
+	if got := Coverage("agy"); got != agy {
+		t.Errorf("Coverage(\"agy\") = %+v, want antigravity row", got)
+	}
 }
 
 func TestUnknown(t *testing.T) {

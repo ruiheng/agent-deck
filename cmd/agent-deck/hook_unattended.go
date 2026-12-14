@@ -20,7 +20,7 @@ import (
 // otherAgentShapedPayload reports another agent's hook payload shape: Codex
 // (turn_id) or Cursor (conversation_id). The pane's own Claude never sends one.
 func otherAgentShapedPayload(p hookPayload) bool {
-	return rawString(p.TurnID) != "" || strings.TrimSpace(p.ConversationID) != ""
+	return rawString(p.TurnID) != "" || strings.TrimSpace(p.ConversationID) != "" || isAgyHookPayload(p)
 }
 
 // isPromptOrStopHookEvent matches the events that may consume the inbox.
@@ -33,7 +33,7 @@ func isPromptOrStopHookEvent(event string) bool {
 }
 
 func claudeTurnEdge(p hookPayload) string {
-	if rawString(p.TurnID) != "" || p.ConversationID != "" || p.Source == "pi" {
+	if rawString(p.TurnID) != "" || p.ConversationID != "" || p.Source == "pi" || isAgyHookPayload(p) {
 		return ""
 	}
 	switch normalizeHookEventKey(p.HookEventName) {

@@ -84,7 +84,7 @@ func buildCreationCatalog(profile string) (*session.RemoteCreationCatalog, error
 			kind = "claude"
 		} else if session.IsCodexCompatible(name) {
 			kind = "codex"
-		} else if session.IsAntigravityCompatible(name) {
+		} else if session.IsAntigravityTool(name) {
 			kind = "antigravity"
 		}
 		tool := session.RemoteCreationTool{

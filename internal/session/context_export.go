@@ -230,7 +230,7 @@ func validateExactSessionID(sessionID string) error {
 	if sessionID == "" {
 		return fmt.Errorf("session ID is empty")
 	}
-	if filepath.Base(sessionID) != sessionID || strings.ContainsRune(sessionID, '\x00') || strings.ContainsAny(sessionID, "*?[]\\") {
+	if sessionID == "." || sessionID == ".." || filepath.Base(sessionID) != sessionID || strings.ContainsRune(sessionID, '\x00') || strings.ContainsAny(sessionID, "*?[]\\") {
 		return fmt.Errorf("session ID must be a single literal path component")
 	}
 	return nil
