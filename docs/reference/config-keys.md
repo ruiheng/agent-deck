@@ -12,6 +12,7 @@ What each key does, defaults and examples: the [config reference](../../skills/a
 | `agy.agent` | `string` | sets the default --agent name passed for new Antigravity sessions. Valid values: any agent name accepted by `agy --agent`. Default: "" (CLI default). |
 | `agy.command` | `string` | is an executable, path, or shell command. Defaults to "agy". |
 | `agy.dangerous_mode` | `bool` | enables --dangerously-skip-permissions by default for Antigravity sessions. Default: false. |
+| `agy.data_dir` | `string` | tells Agent Deck where to find conversations/ and cache/. Configure agy or its wrapper to write there too. Default: ~/.gemini/antigravity-cli (or ANTIGRAVITY_DATA_DIR env var). |
 | `agy.default_model` | `string` | is the default --model passed for new Antigravity sessions when no per-session override is set. Default: "" (CLI default). |
 | `agy.effort` | `string` | sets the default --effort level (low, medium, high, xhigh, max). Default: "" (CLI default). |
 | `agy.env_file` | `string` | is a .env file specific to Antigravity sessions (sourced before `agy` runs). Default: "" (none). |

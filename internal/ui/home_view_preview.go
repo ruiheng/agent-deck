@@ -1437,14 +1437,20 @@ func (h *Home) renderPreviewPane(width, height int) string {
 	}
 
 	// Antigravity (agy) CLI — bound conversation ID & launch model
-	if session.IsAntigravityTool(selected.Tool) {
+	if session.IsAntigravityTool(sf.Tool) {
 		agyHeader := renderSectionDivider("Antigravity", width-4)
 		b.WriteString(agyHeader)
 		b.WriteString("\n")
 
 		labelStyle := lipgloss.NewStyle().Foreground(ColorText)
 		valueStyle := lipgloss.NewStyle().Foreground(ColorText)
-		if agyCID := selected.EffectiveAgySessionID(); agyCID != "" {
+		agyCID := ""
+		if sfOK {
+			agyCID = selected.DisplaySessionIDWith(sf)
+		} else {
+			agyCID = selected.EffectiveAgySessionID()
+		}
+		if agyCID != "" {
 			statusText, statusStyle := connectionStatusLine(selected.IsArchived(), selectedStatus)
 			b.WriteString(labelStyle.Render("Status:  "))
 			b.WriteString(statusStyle.Render(statusText))
@@ -1453,17 +1459,17 @@ func (h *Home) renderPreviewPane(width, height int) string {
 			b.WriteString(labelStyle.Render("Session: "))
 			b.WriteString(valueStyle.Render(agyCID))
 			b.WriteString("\n")
-			renderLaunchModelInfoLines(&b, selected)
+			renderLaunchModelInfoLines(&b, selected, sf, sfOK)
 
-			if !selected.AntigravityDetectedAt.IsZero() {
-				detectedAgo := formatRelativeTime(selected.AntigravityDetectedAt)
+			if !sf.AntigravityDetectedAt.IsZero() {
+				detectedAgo := formatRelativeTime(sf.AntigravityDetectedAt)
 				dimStyle := lipgloss.NewStyle().Foreground(ColorText).Italic(true)
 				b.WriteString(labelStyle.Render("Detected:"))
 				b.WriteString(dimStyle.Render(" " + detectedAgo))
 				b.WriteString("\n")
 			}
 
-			if selected.CanFork() {
+			if selected.CanForkWith(sf) {
 				h.renderForkHintLine(&b)
 			}
 		} else {
@@ -1471,7 +1477,7 @@ func (h *Home) renderPreviewPane(width, height int) string {
 			b.WriteString(labelStyle.Render("Status:  "))
 			b.WriteString(statusStyle.Render("○ Not connected"))
 			b.WriteString("\n")
-			renderLaunchModelInfoLines(&b, selected)
+			renderLaunchModelInfoLines(&b, selected, sf, sfOK)
 		}
 	}
 

@@ -1923,18 +1923,7 @@ func (i *Instance) canForkAntigravity(f DisplayFields) bool {
 	if !IsAntigravityTool(tool) {
 		return false
 	}
-	sid := strings.TrimSpace(f.AntigravitySessionID)
-	if sid == "" {
-		sid = extractAntigravityConversationID(f.Command, f.Wrapper)
-	}
-	if sid == "" {
-		if opts, err := UnmarshalAgyOptions(f.ToolOptionsJSON); err == nil && opts != nil {
-			sid = strings.TrimSpace(opts.ResumeConversationID)
-		}
-	}
-	if sid == "" {
-		sid = strings.TrimSpace(f.GenericSessionID)
-	}
+	sid := i.effectiveAgySessionIDWith(f)
 	if sid == "" {
 		return false
 	}

@@ -541,16 +541,7 @@ func (i *Instance) DisplaySessionIDWith(f DisplayFields) string {
 	case f.Tool == "devin":
 		return i.devinRecordedResumeIDWith(f)
 	case IsAntigravityTool(f.Tool):
-		if id := strings.TrimSpace(f.AntigravitySessionID); id != "" {
-			return id
-		}
-		if id := extractAntigravityConversationID(f.Command, f.Wrapper); id != "" {
-			return id
-		}
-		if opts, err := UnmarshalAgyOptions(f.ToolOptionsJSON); err == nil && opts != nil && strings.TrimSpace(opts.ResumeConversationID) != "" {
-			return strings.TrimSpace(opts.ResumeConversationID)
-		}
-		return strings.TrimSpace(f.GenericSessionID)
+		return i.effectiveAgySessionIDWith(f)
 	default:
 		return i.GenericSessionIDWith(f)
 	}

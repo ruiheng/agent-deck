@@ -97,6 +97,29 @@ func (i *Instance) SetAgyOptions(opts *AgyOptions) error {
 	return nil
 }
 
+// effectiveAgySessionIDWith is EffectiveAgySessionID decided on f, a locked
+// copy of the session's fields (#3639).
+func (i *Instance) effectiveAgySessionIDWith(f DisplayFields) string {
+	if id := strings.TrimSpace(f.AntigravitySessionID); id != "" {
+		return id
+	}
+	if id := extractAntigravityConversationID(f.Command, f.Wrapper); id != "" {
+		return id
+	}
+	if opts, err := UnmarshalAgyOptions(f.ToolOptionsJSON); err == nil && opts != nil {
+		if id := strings.TrimSpace(opts.ResumeConversationID); id != "" {
+			return id
+		}
+	}
+	if f.AntigravitySessionCleared {
+		return ""
+	}
+	if i != nil {
+		return strings.TrimSpace(i.GenericSessionIDWith(f))
+	}
+	return ""
+}
+
 // EffectiveAgySessionID returns the bound Antigravity conversation ID for this
 // instance, preferring AntigravitySessionID (and explicit --conversation flags)
 // and falling back to legacy custom-tool GenericSessionID unless cleared.

@@ -125,7 +125,6 @@ func normalizeAgyHookPayload(p *hookPayload) bool {
 		p.Prompt = p.LastUserInput
 	}
 	return true
->>>>>>> 2842420ef (feat(antigravity): add agy-hooks, hook protocol support, transcripts, skills, and preview fix)
 }
 
 // maxHookPlatformLen caps the platform string persisted to the status file.

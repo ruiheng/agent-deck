@@ -1710,16 +1710,7 @@ func (i *Instance) CanRestartFreshWith(f DisplayFields) bool {
 	// Antigravity fresh-restart is only meaningful when a binding exists to
 	// discard; otherwise every restart already starts a new conversation.
 	if IsAntigravityTool(tool) {
-		if bound := strings.TrimSpace(f.AntigravitySessionID); bound != "" {
-			return true
-		}
-		if extractAntigravityConversationID(f.Command, f.Wrapper) != "" {
-			return true
-		}
-		if opts, err := UnmarshalAgyOptions(f.ToolOptionsJSON); err == nil && opts != nil && strings.TrimSpace(opts.ResumeConversationID) != "" {
-			return true
-		}
-		return strings.TrimSpace(f.GenericSessionID) != ""
+		return i.effectiveAgySessionIDWith(f) != ""
 	}
 	// DeepSeek fresh-restart is only meaningful when there is a resume binding
 	// to discard. With [deepseek].resume_flag unset (the default) every restart

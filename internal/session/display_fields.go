@@ -41,6 +41,8 @@ type DisplayFields struct {
 	AntigravitySessionID string
 	// AntigravityDetectedAt is when the bound conversation was detected.
 	AntigravityDetectedAt time.Time
+	// AntigravitySessionCleared reports whether the binding was cleared for a fresh start.
+	AntigravitySessionCleared bool
 	// ToolOptionsJSON is the stored per-tool options blob. Writers replace
 	// the slice under mu and never edit it in place, so the copy is safe to
 	// read after the lock is dropped. GeminiModel is the Gemini override.
@@ -106,36 +108,37 @@ func (inst *Instance) displayFieldsLocked() DisplayFields {
 		yolo = *inst.GeminiYoloMode
 	}
 	return DisplayFields{
-		GeminiYoloMode:        yolo,
-		GeminiYoloModeSet:     yoloSet,
-		Title:                 inst.Title,
-		Tool:                  inst.Tool,
-		DisplayTool:           inst.displayToolLocked(),
-		Command:               inst.Command,
-		Wrapper:               inst.Wrapper,
-		ProjectPath:           inst.ProjectPath,
-		Plugins:               inst.Plugins,
-		Channels:              inst.Channels,
-		ExtraArgs:             inst.ExtraArgs,
-		Color:                 inst.Color,
-		Notes:                 inst.Notes,
-		Account:               inst.Account,
-		Pin:                   inst.Pin,
-		Status:                inst.Status,
-		TitleLocked:           inst.TitleLocked,
-		AutoName:              inst.AutoName,
-		AutoNameDescription:   inst.autoNameDescription,
-		ClaudeSessionID:       inst.ClaudeSessionID,
-		GeminiSessionID:       inst.GeminiSessionID,
-		OpenCodeSessionID:     inst.OpenCodeSessionID,
-		CodexSessionID:        inst.CodexSessionID,
-		AntigravitySessionID:  inst.AntigravitySessionID,
-		AntigravityDetectedAt: inst.AntigravityDetectedAt,
-		ToolOptionsJSON:       inst.ToolOptionsJSON,
-		GeminiModel:           inst.GeminiModel,
-		LastAccessedAt:        inst.LastAccessedAt,
-		LastActivityAt:        inst.lastActivityAt,
-		AuthHeld:              inst.authHeld,
+		GeminiYoloMode:            yolo,
+		GeminiYoloModeSet:         yoloSet,
+		Title:                     inst.Title,
+		Tool:                      inst.Tool,
+		DisplayTool:               inst.displayToolLocked(),
+		Command:                   inst.Command,
+		Wrapper:                   inst.Wrapper,
+		ProjectPath:               inst.ProjectPath,
+		Plugins:                   inst.Plugins,
+		Channels:                  inst.Channels,
+		ExtraArgs:                 inst.ExtraArgs,
+		Color:                     inst.Color,
+		Notes:                     inst.Notes,
+		Account:                   inst.Account,
+		Pin:                       inst.Pin,
+		Status:                    inst.Status,
+		TitleLocked:               inst.TitleLocked,
+		AutoName:                  inst.AutoName,
+		AutoNameDescription:       inst.autoNameDescription,
+		ClaudeSessionID:           inst.ClaudeSessionID,
+		GeminiSessionID:           inst.GeminiSessionID,
+		OpenCodeSessionID:         inst.OpenCodeSessionID,
+		CodexSessionID:            inst.CodexSessionID,
+		AntigravitySessionID:      inst.AntigravitySessionID,
+		AntigravityDetectedAt:     inst.AntigravityDetectedAt,
+		AntigravitySessionCleared: inst.antigravitySessionCleared,
+		ToolOptionsJSON:           inst.ToolOptionsJSON,
+		GeminiModel:               inst.GeminiModel,
+		LastAccessedAt:            inst.LastAccessedAt,
+		LastActivityAt:            inst.lastActivityAt,
+		AuthHeld:                  inst.authHeld,
 	}
 }
 

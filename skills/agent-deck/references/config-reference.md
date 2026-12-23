@@ -367,6 +367,7 @@ Legacy read-only fallback for configs written before `v1.16.40` (prefer `[antigr
 ```toml
 [agy]
 command = "agy"
+data_dir = ""
 env_file = ""
 default_model = ""
 effort = ""
