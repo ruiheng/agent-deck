@@ -171,9 +171,25 @@ func (d *PromptDetector) ClassifySubstate(content string) Substate {
 		return d.classifyClaudeSubstate(content)
 	case "codex":
 		return classifyCodexSubstate(content)
+	case "antigravity", "agy":
+		return classifyAntigravitySubstate(content)
 	default:
 		return SubstateNone
 	}
+}
+
+func classifyAntigravitySubstate(content string) Substate {
+	f := classifyAntigravityFrame(StripANSI(content))
+	if f.blockingMenu {
+		return SubstateInteractiveMenu
+	}
+	if f.busy || f.queued {
+		return SubstateRunning
+	}
+	if f.ready && antigravityExtractBody(f.parts.bodyLines) == "" {
+		return SubstateIdleAtEmptyPrompt
+	}
+	return SubstateNone
 }
 
 // SubstateDetail returns free-text detail for the substate ClassifySubstate

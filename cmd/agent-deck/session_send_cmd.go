@@ -1711,6 +1711,8 @@ func composerDraftReaderFor(tool string) (send.ComposerDraftReader, bool) {
 		return send.ComposerDraft, true
 	case session.IsCodexCompatible(tool):
 		return send.CodexComposerDraft, true
+	case session.IsAntigravityCompatible(tool):
+		return send.AntigravityComposerDraft, true
 	}
 	return nil, false
 }

@@ -192,7 +192,7 @@ func applyRowToolData(d *InstanceData, r *statedb.InstanceRow) {
 	d.KimiDetectedAt = unixSecondsUTC(v.KimiDetectedAt)
 	// Legacy rows predate Antigravity account selection. A parent slot
 	// persisted by those builds need not belong to Antigravity.
-	if d.Tool == "antigravity" && !v.AntigravityAccount {
+	if IsAntigravityTool(d.Tool) && !v.AntigravityAccount {
 		d.Account = inheritedAntigravityAccount(d.Account)
 	}
 	d.AntigravityDetectedAt = unixSecondsUTC(v.AntigravityDetectedAt)

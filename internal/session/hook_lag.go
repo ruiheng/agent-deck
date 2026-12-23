@@ -201,11 +201,26 @@ func (i *Instance) noteHookLagSampleLocked() bool {
 }
 
 // hookSaysRunningLocked reports whether the hook fast path would currently
-// take a Claude session as running: the condition under which a pane sample
-// is hook-lag evidence. Caller holds i.mu.
+// take a Claude or Antigravity session as running: the condition under which
+// a pane sample is hook-lag evidence. Caller holds i.mu.
 func (i *Instance) hookSaysRunningLocked() bool {
-	return IsClaudeCompatible(i.Tool) && i.hookStatus == "running" &&
+	return (IsClaudeCompatible(i.Tool) || IsAntigravityCompatible(i.Tool)) && i.hookStatus == "running" &&
 		time.Since(i.hookLastUpdate) < hookFastPathFreshnessForTool(i.Tool, i.hookStatus)
+}
+
+// hookProbeNotBefore returns the earliest pane-probe timestamp valid after a
+// hook event. Hook files store whole-second UpdatedAt alongside nanosecond
+// ReceivedAt; without sub-second precision, a pre-Stop busy capture taken
+// earlier in the same wall-clock second would appear >= UpdatedAt and survive
+// cache invalidation.
+func hookProbeNotBefore(updatedAt, receivedAt time.Time) time.Time {
+	if !receivedAt.IsZero() && !receivedAt.Before(updatedAt) {
+		return receivedAt
+	}
+	if !updatedAt.IsZero() && updatedAt.Nanosecond() == 0 {
+		return updatedAt.Add(time.Second)
+	}
+	return updatedAt
 }
 
 // absorbCompletedTurnSample is the seam behind Instance.Substate: the
@@ -229,18 +244,22 @@ func (i *Instance) absorbCompletedTurnSample() {
 	}
 	confirmed := i.noteHookLagSampleLocked()
 	if confirmed && i.Status == StatusRunning {
-		// Same shell rule as the UpdateStatus flip (shellHoldsTurn).
-		i.mu.Unlock()
-		work, holds := i.shellHoldsTurn()
-		i.mu.Lock()
-		switch {
-		case i.Status != StatusRunning:
-			// Changed while unlocked (Kill, a newer pass): leave it.
-		case holds:
-			i.bgWork = work
-			i.bgWorkActive = true
-		default:
+		if IsAntigravityCompatible(i.Tool) {
 			i.Status = StatusWaiting
+		} else {
+			// Same shell rule as the UpdateStatus flip (shellHoldsTurn).
+			i.mu.Unlock()
+			work, holds := i.shellHoldsTurn()
+			i.mu.Lock()
+			switch {
+			case i.Status != StatusRunning:
+				// Changed while unlocked (Kill, a newer pass): leave it.
+			case holds:
+				i.bgWork = work
+				i.bgWorkActive = true
+			default:
+				i.Status = StatusWaiting
+			}
 		}
 	} else if !confirmed && i.hookLagFlipped && i.Status == StatusWaiting {
 		i.Status = StatusRunning

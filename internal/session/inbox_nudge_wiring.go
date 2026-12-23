@@ -273,7 +273,7 @@ func wakeNeedsInputPrompt(target *Instance) bool {
 	if target == nil {
 		return false
 	}
-	return IsClaudeCompatible(target.Tool) || IsCodexCompatible(target.Tool)
+	return IsClaudeCompatible(target.Tool) || IsCodexCompatible(target.Tool) || IsAntigravityCompatible(target.Tool)
 }
 
 // sendWakeNudgeTyped types one wake line into target's pane through the

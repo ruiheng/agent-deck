@@ -5562,7 +5562,7 @@ func antigravityCompatible(toolName string, toolDef func(string) *ToolDef) bool 
 		return true
 	}
 	if def := toolDef(toolName); def != nil {
-		return strings.EqualFold(strings.TrimSpace(def.CompatibleWith), "antigravity")
+		return IsAntigravityTool(strings.TrimSpace(def.CompatibleWith))
 	}
 	return false
 }

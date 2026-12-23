@@ -775,6 +775,7 @@ type Session struct {
 
 	// Custom patterns for generic tool support
 	customToolName       string
+	compatibleTool       string
 	customBusyPatterns   []string
 	customPromptPatterns []string
 	customDetectPatterns []string
@@ -915,6 +916,14 @@ func (s *Session) SetDetectPatterns(toolName string, detectPatterns []string) {
 	defer s.mu.Unlock()
 	s.customToolName = toolName
 	s.customDetectPatterns = detectPatterns
+}
+
+// SetCompatibleTool marks a custom tool session as compatible with a built-in
+// tool's pane detector rules (e.g. compatible_with = "antigravity").
+func (s *Session) SetCompatibleTool(tool string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.compatibleTool = strings.ToLower(strings.TrimSpace(tool))
 }
 
 // SetPreEnterDelay overrides the pause between delivering the message body

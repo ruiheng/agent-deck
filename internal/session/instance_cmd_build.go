@@ -609,7 +609,7 @@ func (i *Instance) ensureProfileEnv() {
 		return
 	}
 	var account, profile string
-	if i.Tool == "antigravity" {
+	if IsAntigravityTool(i.Tool) {
 		// Match the launch prefix even when restarting from another profile.
 		account, profile = i.antigravityAccount(), i.antigravityProfile()
 	} else {

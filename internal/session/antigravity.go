@@ -1375,7 +1375,8 @@ func (i *Instance) antigravityUnboundSiblingSharesWorkspaceInDir(rawOwnDataDir s
 	}
 	ownDataDir := normalizePath(rawOwnDataDir)
 	ownProfile := i.antigravityProfile()
-	hasProcessEnv := strings.TrimSpace(os.Getenv("ANTIGRAVITY_DATA_DIR")) != ""
+	hasProcessEnv := strings.TrimSpace(os.Getenv("ANTIGRAVITY_DATA_DIR")) != "" ||
+		strings.TrimSpace(os.Getenv("AGY_DATA_DIR")) != ""
 	cfg, cfgErr := LoadUserConfig()
 	if cfgErr != nil {
 		cfg = nil

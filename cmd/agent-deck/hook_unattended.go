@@ -26,7 +26,7 @@ func otherAgentShapedPayload(p hookPayload) bool {
 // isPromptOrStopHookEvent matches the events that may consume the inbox.
 func isPromptOrStopHookEvent(event string) bool {
 	switch normalizeHookEventKey(event) {
-	case "userpromptsubmit", "stop":
+	case "userpromptsubmit", "stop", "preinvocation":
 		return true
 	}
 	return false

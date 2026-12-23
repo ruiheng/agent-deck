@@ -14,6 +14,8 @@ func PromptDetectorTool(tool string) string {
 		return "claude"
 	case IsCodexCompatible(tool):
 		return "codex"
+	case IsAntigravityCompatible(tool):
+		return "antigravity"
 	}
 	return tool
 }
@@ -32,6 +34,9 @@ func InteractiveMenuOpen(tool, content string) bool {
 	detectorTool := PromptDetectorTool(tool)
 	if detectorTool == "codex" {
 		return tmux.CodexMenuOpen(content)
+	}
+	if detectorTool == "antigravity" {
+		return tmux.AntigravityMenuOpen(content)
 	}
 	return tmux.NewPromptDetector(detectorTool).ClassifySubstate(content) == tmux.SubstateInteractiveMenu
 }

@@ -2091,7 +2091,7 @@ func AgyTranscriptPath(inst *Instance) string {
 	if !IsValidAgyConversationID(cid) || validateExactSessionID(cid) != nil {
 		return ""
 	}
-	dataDir := GetAgyDataDir()
+	dataDir := inst.antigravityDataDir()
 	logsDir := filepath.Join(dataDir, "brain", cid, ".system_generated", "logs")
 	for _, name := range []string{"transcript_full.jsonl", "transcript.jsonl"} {
 		candidate := filepath.Join(logsDir, name)

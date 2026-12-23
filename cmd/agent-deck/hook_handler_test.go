@@ -410,6 +410,18 @@ func TestAgyHookHandler_StandaloneNoInstanceIDEmitsEmptyJSON(t *testing.T) {
 	}
 }
 
+func TestAgyPreInvocationBlockedFromDrainingClaudeInbox(t *testing.T) {
+	if !isPromptOrStopHookEvent("preInvocation") {
+		t.Fatal("isPromptOrStopHookEvent(\"preInvocation\") = false, want true")
+	}
+	if reader, ok := composerDraftReaderFor("antigravity"); !ok || reader == nil {
+		t.Fatal("composerDraftReaderFor(\"antigravity\") must return a draft reader")
+	}
+	if reader, ok := composerDraftReaderFor("agy"); !ok || reader == nil {
+		t.Fatal("composerDraftReaderFor(\"agy\") must return a draft reader")
+	}
+}
+
 func TestAgyHookHandler_PersistBindingGuardsAndValidation(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)

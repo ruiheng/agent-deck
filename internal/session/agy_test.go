@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -691,5 +692,84 @@ func TestUpdateHookStatus_AntigravityRejectsInvalidAndUnbackedRestoresHook(t *te
 	}
 	if got, _ := inst.GetHookStatus(); got != "running" {
 		t.Fatalf("unbacked hook did not restore hookStatus; got %q, want running", got)
+	}
+}
+
+func TestAntigravityCompatMenuWakeAndHookProbeTiming(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	ClearUserConfigCache()
+	t.Cleanup(ClearUserConfigCache)
+
+	cfgDir := filepath.Join(home, ".agent-deck")
+	if err := os.MkdirAll(cfgDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	acctDir := filepath.Join(home, "agy-acct-data")
+	cfgContent := "[profiles.work.antigravity]\ndata_dir = " + strconv.Quote(acctDir) + "\n" +
+		"[tools.my-agy]\ncommand = \"my-agy\"\ncompatible_with = \"antigravity\"\n"
+	if err := os.WriteFile(filepath.Join(cfgDir, "config.toml"), []byte(cfgContent), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ClearUserConfigCache()
+
+	if got := PromptDetectorTool("my-agy"); got != "antigravity" {
+		t.Fatalf("PromptDetectorTool(\"my-agy\") = %q, want antigravity", got)
+	}
+	if !InteractiveMenuOpen("my-agy", "Trust this folder?\n> Yes\n  No\n") {
+		t.Fatal("InteractiveMenuOpen(\"my-agy\", trust menu) = false, want true")
+	}
+	if !wakeNeedsInputPrompt(&Instance{ID: "a", Tool: "my-agy"}) {
+		t.Fatal("wakeNeedsInputPrompt(my-agy) = false, want true")
+	}
+	if err := ValidateAccountSlot("work", "agy"); err != nil {
+		t.Fatalf("ValidateAccountSlot(work, agy) unexpected error: %v", err)
+	}
+
+	// Per-account data_dir must be respected by hook rebind validation and AgyTranscriptPath.
+	convID := "conv-acct-1"
+	logsDir := filepath.Join(acctDir, "brain", convID, ".system_generated", "logs")
+	if err := os.MkdirAll(logsDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	transcriptFile := filepath.Join(logsDir, "transcript.jsonl")
+	if err := os.WriteFile(transcriptFile, []byte(`{"role":"assistant","content":"ok"}`+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	convDir := filepath.Join(acctDir, "conversations")
+	if err := os.MkdirAll(convDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(convDir, convID+".db"), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	projDir := t.TempDir()
+	inst := NewInstanceWithTool("agy-acct", projDir, "agy")
+	inst.Account = "work"
+	inst.AntigravitySessionID = "conv-old-0"
+	inst.UpdateHookStatus(&HookStatus{
+		Status:     "waiting",
+		Event:      "Stop",
+		SessionID:  convID,
+		Cwd:        projDir,
+		UpdatedAt:  time.Unix(1700000100, 0),
+		ReceivedAt: time.Unix(1700000100, 250_000_000),
+	})
+	if inst.AntigravitySessionID != convID {
+		t.Fatalf("per-account hook rebind failed: got %q, want %q", inst.AntigravitySessionID, convID)
+	}
+	if got := AgyTranscriptPath(inst); got != transcriptFile {
+		t.Fatalf("AgyTranscriptPath = %q, want %q", got, transcriptFile)
+	}
+
+	// hookProbeNotBefore preserves sub-second ReceivedAt and rounds up whole-second UpdatedAt.
+	sec := time.Unix(1700000100, 0)
+	recv := time.Unix(1700000100, 250_000_000)
+	if got := hookProbeNotBefore(sec, recv); !got.Equal(recv) {
+		t.Fatalf("hookProbeNotBefore(sec, recv) = %v, want %v", got, recv)
+	}
+	if got := hookProbeNotBefore(sec, time.Time{}); !got.Equal(sec.Add(time.Second)) {
+		t.Fatalf("hookProbeNotBefore(sec, zero) = %v, want +1s", got)
 	}
 }

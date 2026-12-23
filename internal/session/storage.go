@@ -1407,7 +1407,7 @@ func instanceToRow(inst *Instance) (*statedb.InstanceRow, error) {
 	)
 	inst.mu.RLock()
 	account := inst.Account
-	if inst.Tool == "antigravity" {
+	if IsAntigravityTool(inst.Tool) {
 		account = inst.antigravityAccountLocked()
 	}
 	antigravityID := inst.AntigravitySessionID
@@ -1508,7 +1508,7 @@ func instanceToRow(inst *Instance) (*statedb.InstanceRow, error) {
 		applyAntigravityForkParent(m, antigravityForkParent)
 		// A named Antigravity slot must stay strict if its data_dir is
 		// later removed, even if it also has settings for another tool.
-		if inst.Tool == "antigravity" && account != "" {
+		if IsAntigravityTool(inst.Tool) && account != "" {
 			m["antigravity_account"] = json.RawMessage("true")
 		}
 		applyDevinSessionID(m, devinSID)

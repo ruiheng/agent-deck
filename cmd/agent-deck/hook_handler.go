@@ -926,7 +926,7 @@ func handleHookHandlerReceivedAt(receivedAt time.Time) {
 				}
 			}
 			var ledger *session.LedgerDelivery
-			if isFirstInvocation {
+			if isFirstInvocation && inboxOwner {
 				if dl, ok := session.LedgerPromptContext(instanceID, rawString(payload.Prompt), "", false); ok {
 					ledger = dl
 					if dl.Text != "" {

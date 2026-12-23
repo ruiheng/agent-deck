@@ -766,8 +766,8 @@ func (h *Home) renderSessionInfoCard(inst *session.Instance, width, height int) 
 	if sessionID == "" {
 		sessionID = card.OpenCodeSessionID
 	}
-	if sessionID == "" {
-		sessionID = inst.EffectiveAgySessionID()
+	if sessionID == "" && ok && session.IsAntigravityTool(card.Tool) {
+		sessionID = inst.DisplaySessionIDWith(card)
 	}
 	if sessionID == "" && ok {
 		sessionID = inst.GenericSessionIDWith(card) // scope from the copy (#3639)
@@ -1447,8 +1447,6 @@ func (h *Home) renderPreviewPane(width, height int) string {
 		agyCID := ""
 		if sfOK {
 			agyCID = selected.DisplaySessionIDWith(sf)
-		} else {
-			agyCID = selected.EffectiveAgySessionID()
 		}
 		if agyCID != "" {
 			statusText, statusStyle := connectionStatusLine(selected.IsArchived(), selectedStatus)
@@ -1457,7 +1455,7 @@ func (h *Home) renderPreviewPane(width, height int) string {
 			b.WriteString("\n")
 
 			b.WriteString(labelStyle.Render("Session: "))
-			b.WriteString(valueStyle.Render(agyCID))
+			b.WriteString(valueStyle.Render(termtext.CleanField(agyCID)))
 			b.WriteString("\n")
 			renderLaunchModelInfoLines(&b, selected, sf, sfOK)
 

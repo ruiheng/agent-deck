@@ -114,10 +114,7 @@ func (i *Instance) effectiveAgySessionIDWith(f DisplayFields) string {
 	if f.AntigravitySessionCleared {
 		return ""
 	}
-	if i != nil {
-		return strings.TrimSpace(i.GenericSessionIDWith(f))
-	}
-	return ""
+	return strings.TrimSpace(f.GenericSessionID)
 }
 
 // EffectiveAgySessionID returns the bound Antigravity conversation ID for this
@@ -190,7 +187,9 @@ func (s *Storage) PersistAntigravitySessionBindingFromHook(id, sessionID, cwd st
 	if existing == sessionID {
 		return true, nil
 	}
-	if existing != "" && !antigravityConversationExistsOnDisk(sessionID) {
+	rowAccount := instanceDataFromRow(row).Account
+	dataDir := antigravityDataDirFor(rowAccount, s.profile, true)
+	if existing != "" && !antigravityConversationExistsInDir(dataDir, sessionID) {
 		return true, nil
 	}
 	return true, s.db.WriteAntigravitySessionBinding(id, sessionID, detectedAt)

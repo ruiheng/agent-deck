@@ -142,6 +142,10 @@ func hasClaudeEmptyPromptLine(content string) bool {
 // pane cannot tell finite work from a leftover shell, so a hook stuck at
 // running over such a frame is lagging like any other.
 func (d *PromptDetector) CompletedTurnAtIdlePrompt(content string) bool {
+	if d.tool == "antigravity" || d.tool == "agy" {
+		f := classifyAntigravityFrame(StripANSI(content))
+		return (f.ready || f.blockingMenu) && !f.busy && !f.queued
+	}
 	if d.tool != "claude" {
 		return false
 	}

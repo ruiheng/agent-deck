@@ -3,6 +3,8 @@ package send
 import (
 	"strings"
 	"time"
+
+	"github.com/asheshgoplani/agent-deck/internal/tmux"
 )
 
 // IsComposerPlaceholder reports whether the visible composer text is Claude's
@@ -66,6 +68,25 @@ func ComposerDraft(raw string, strip func(string) string) (draft string, compose
 	}
 	body = NormalizePromptText(body)
 	if IsComposerPlaceholder(body) {
+		return "", true
+	}
+	return body, true
+}
+
+// AntigravityComposerDraft returns the normalized operator draft sitting in
+// Antigravity CLI's ruled '>' composer box, and whether a non-menu composer
+// frame is visible. Mirrors ComposerDraft's contract: empty composers and
+// queued/dim placeholders report ("", true).
+func AntigravityComposerDraft(raw string, strip func(string) string) (draft string, composerVisible bool) {
+	if strip == nil {
+		strip = func(s string) string { return s }
+	}
+	body, ok := tmux.AntigravityComposerBody(strip(raw))
+	if !ok {
+		return "", false
+	}
+	body = NormalizePromptText(body)
+	if body == "" || IsComposerPlaceholder(body) {
 		return "", true
 	}
 	return body, true

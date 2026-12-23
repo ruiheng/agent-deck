@@ -110,6 +110,24 @@ func captureCodexPane(target AgentReadyChecker) codexPane {
 	return classifyCodexPane(tmux.StripANSI(raw))
 }
 
+func classifyAntigravityPane(content string) codexPane {
+	if tmux.AntigravityMenuOpen(content) {
+		return codexPaneMenu
+	}
+	if tmux.NewPromptDetector("antigravity").HasPrompt(content) {
+		return codexPaneComposer
+	}
+	return codexPaneNotReady
+}
+
+func captureAntigravityPane(target AgentReadyChecker) codexPane {
+	raw, err := target.CapturePaneFresh()
+	if err != nil {
+		return codexPaneNotReady
+	}
+	return classifyAntigravityPane(tmux.StripANSI(raw))
+}
+
 // WaitForAgentReady waits until the agent accepts keyboard input.
 //
 // Primary path: GetStatus active → waiting/idle transition (same as the TUI).
@@ -132,6 +150,7 @@ func WaitForAgentReady(target AgentReadyChecker, tool string, timeout time.Durat
 	startupPromptSeen := 0
 	startupMenuSeen := 0
 	codex := gates.CodexPrompt || strings.EqualFold(tool, "codex")
+	antigravity := gates.AntigravityComposer || isAntigravityTool(tool)
 
 	for attempt := 0; attempt < maxAttempts; attempt++ {
 		time.Sleep(pollInterval)
@@ -153,6 +172,30 @@ func WaitForAgentReady(target AgentReadyChecker, tool string, timeout time.Durat
 			// One capture answers both questions. A menu seen on as many
 			// polls in a row as a prompt needs ends a guarded wait.
 			switch captureCodexPane(target) {
+			case codexPaneComposer:
+				startupMenuSeen = 0
+				startupPromptSeen++
+				if startupPromptSeen >= startupPromptConfirmations {
+					time.Sleep(300 * time.Millisecond)
+					return nil
+				}
+			case codexPaneMenu:
+				startupPromptSeen = 0
+				if gates.RefuseOpenMenu {
+					startupMenuSeen++
+					if startupMenuSeen >= startupPromptConfirmations {
+						return errMenuOpenNoKeys
+					}
+				}
+			default:
+				startupPromptSeen = 0
+				startupMenuSeen = 0
+			}
+			readyCount = 0
+			continue
+		}
+		if status == "starting" && antigravity {
+			switch captureAntigravityPane(target) {
 			case codexPaneComposer:
 				startupMenuSeen = 0
 				startupPromptSeen++
@@ -216,8 +259,16 @@ func WaitForAgentReady(target AgentReadyChecker, tool string, timeout time.Durat
 		if (sawActive && (status == "waiting" || status == "idle")) || alreadyReady {
 			// Antigravity's login and workspace-trust menus may be idle but
 			// must never receive a startup prompt or its submitting Enter.
-			if (gates.AntigravityComposer || isAntigravityTool(tool)) && !paneShowsReadyPrompt(target, tool, gates) {
-				continue
+			if antigravity {
+				switch captureAntigravityPane(target) {
+				case codexPaneMenu:
+					if gates.RefuseOpenMenu {
+						return errMenuOpenNoKeys
+					}
+					continue
+				case codexPaneNotReady:
+					continue
+				}
 			}
 			if gates.ClaudeComposer {
 				if rawContent, captureErr := target.CapturePaneFresh(); captureErr == nil && !HasCurrentComposerPrompt(tmux.StripANSI(rawContent)) {
@@ -253,6 +304,17 @@ func WaitForAgentReady(target AgentReadyChecker, tool string, timeout time.Durat
 				// (a capture taken mid-redraw) reads as a composer; the
 				// dialog is back on the next frame.
 				switch captureCodexPane(target) {
+				case codexPaneComposer:
+					return nil
+				case codexPaneMenu:
+					if gates.RefuseOpenMenu {
+						return errMenuOpenNoKeys
+					}
+				}
+				continue
+			}
+			if antigravity {
+				switch captureAntigravityPane(target) {
 				case codexPaneComposer:
 					return nil
 				case codexPaneMenu:

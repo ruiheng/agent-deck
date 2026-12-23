@@ -43,6 +43,8 @@ type DisplayFields struct {
 	AntigravityDetectedAt time.Time
 	// AntigravitySessionCleared reports whether the binding was cleared for a fresh start.
 	AntigravitySessionCleared bool
+	// GenericSessionID is the stored legacy/custom-tool conversation ID, raw.
+	GenericSessionID string
 	// ToolOptionsJSON is the stored per-tool options blob. Writers replace
 	// the slice under mu and never edit it in place, so the copy is safe to
 	// read after the lock is dropped. GeminiModel is the Gemini override.
@@ -96,6 +98,18 @@ func (f DisplayFields) HermesOptions() *HermesOptions {
 	return opts
 }
 
+// AgyOptions is Instance.GetAgyOptions on the copy.
+func (f DisplayFields) AgyOptions() *AgyOptions {
+	if len(f.ToolOptionsJSON) == 0 {
+		return nil
+	}
+	opts, err := UnmarshalAgyOptions(f.ToolOptionsJSON)
+	if err != nil {
+		return nil
+	}
+	return opts
+}
+
 // IsMaestro is Instance.IsMaestro on the copy.
 func (f DisplayFields) IsMaestro() bool {
 	return f.Title == MaestroSessionTitle
@@ -134,6 +148,7 @@ func (inst *Instance) displayFieldsLocked() DisplayFields {
 		AntigravitySessionID:      inst.AntigravitySessionID,
 		AntigravityDetectedAt:     inst.AntigravityDetectedAt,
 		AntigravitySessionCleared: inst.antigravitySessionCleared,
+		GenericSessionID:          inst.GenericSessionID,
 		ToolOptionsJSON:           inst.ToolOptionsJSON,
 		GeminiModel:               inst.GeminiModel,
 		LastAccessedAt:            inst.LastAccessedAt,

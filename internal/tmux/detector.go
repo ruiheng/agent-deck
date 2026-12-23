@@ -104,27 +104,29 @@ const (
 	// (U+2500). When opt-in usageIndicators (e.g. "context" -> "ctx 42%") or
 	// badges are enabled, the bottom (or top) divider carries indicator text
 	// alongside the rule, e.g. "─────────────── ctx 42% ──" or
-	// "─────────────── ctx 42%".
-	antigravityDividerLine  = `[ \t]*(?:─{5,}[^\n]*|─+[^\n]*─{5,}[^\n]*)`
+	// "── ctx 100% · 82%(3h) ──". Reject box/table junction chars and deep indents.
+	antigravityDividerLine  = `[ \t]{0,4}(?:─{5,}[^\n┬┼┴┌┐└┘╭╮╰╯│║═]*|─{2,}[^\n┬┼┴┌┐└┘╭╮╰╯│║═]*─{2,}[ \t\x{00a0}]*)`
 	antigravityComposerTop  = `(?m)^` + antigravityDividerLine + `\n`
-	antigravityComposerBody = `[ \t]*>[^\n]*(?:\n[ \t]*(?:[^─ \t\n][^\n]*)?)*\n`
+	antigravityComposerBody = `[ \t\x{00a0}]*>[^\n]*(?:\n[ \t]*(?:[^─ \t\n][^\n]*)?)*\n`
 	antigravityComposerBot  = antigravityDividerLine + `\n`
 	// Bounded footer rows below the bottom divider, refusing any line starting
 	// with '─' so a stale composer cannot match across a newer composer frame
 	// below it. Allow up to 6 rows before/after the cue so extra indicators,
 	// wrapped footers, stacked custom statusLine rows, and toasts still match.
-	antigravityFooterPrefix    = `(?:[ \t]*[^─\n][^\n]*\n|[ \t]*\n){0,5}[^\n]*`
+	antigravityFooterLines     = `(?:[ \t]*[^─\n][^\n]*\n|[ \t]*\n){0,5}`
+	antigravityFooterPrefix    = antigravityFooterLines + `[^\n]*`
 	antigravityNoRuleFooterEnd = `[^\n]*(?:\n[ \t]*(?:[^─\n][^\n]*)?){0,6}(?:\n[ \t]*)*\z`
 	antigravityComposerFrame   = antigravityComposerTop + antigravityComposerBody + antigravityComposerBot + antigravityFooterPrefix
 	antigravityReadyFooter     = antigravityComposerFrame + `\? for shortcuts\b` + antigravityNoRuleFooterEnd
-	antigravityBusyFooter      = antigravityComposerFrame + `(?i:\besc to (?:cancel|interrupt)\b)` + antigravityNoRuleFooterEnd
+	antigravityBusyFooter      = antigravityComposerTop + antigravityComposerBody + antigravityComposerBot +
+		antigravityFooterLines + `(?i:(?:[ \t]*esc to (?:cancel|interrupt)(?:[ \t]{2,}\S.*|[ \t]*$)|[^\n]*(?:^|[ \t·])\(esc to (?:cancel|interrupt)\)(?:[ \t·]|$)))` + antigravityNoRuleFooterEnd
 	// When a turn is running with follow-up input queued, Antigravity renders
 	// "Press up to edit queued messages" in the composer placeholder or in the
 	// footer below the composer, even while "? for shortcuts" stays visible in
 	// the footer. Lines above the composer's top rule are transcript output and
 	// are deliberately excluded so agent prose cannot spoof busy status.
 	antigravityQueuedComposer = antigravityComposerTop +
-		`[ \t]*>[ \t\x{00a0}]*(?i:Press up to edit queued messages)[ \t\x{00a0}]*(?:\n[ \t]*(?:[^─ \t\n][^\n]*)?)*\n` +
+		`[ \t\x{00a0}]*>[ \t\x{00a0}]*(?i:Press up to edit queued messages)[ \t\x{00a0}]*(?:\n[ \t]*(?:[^─ \t\n][^\n]*)?)*\n` +
 		antigravityComposerBot +
 		`[^\n]*` + antigravityNoRuleFooterEnd
 	antigravityQueuedFooter = antigravityComposerTop + antigravityComposerBody + antigravityComposerBot +
@@ -134,16 +136,21 @@ const (
 )
 
 var (
-	antigravityPrompt = regexp.MustCompile(antigravityReadyFooter)
-	antigravityBusy   = regexp.MustCompile(antigravityBusyFooter)
-	antigravityQueued = regexp.MustCompile(antigravityQueuedBusy)
-	// antigravityMenuRow matches a sign-in, workspace-trust or first-run row.
-	antigravityMenuRow = regexp.MustCompile(`(?i)(?:Trust this folder\?|Do you trust the contents of this project\?|Select login method:|\d+\. Google OAuth\b|(?:Choose|Select) (?:your |a )?(?:colou?r scheme|rendering mode)|Rendering mode\b)`)
+	// antigravityMenuRow matches a sign-in, workspace-trust or first-run menu line.
+	// Anchored to whole lines (allowing optional cursor or box border) so prose
+	// mentioning "rendering mode" never suppresses busy detection.
+	antigravityMenuRow = regexp.MustCompile(`(?im)^[ \t│]*(?:[>❯][ \t]*)?(?:Trust this folder\?|Do you trust the contents of this project\?|Select login method:|\d+\. Google OAuth\b|(?:Choose|Select) (?:your |a )?(?:colou?r scheme|rendering mode)|Rendering mode[:?]?)[ \t│]*$`)
 
-	antigravityDividerRe       = regexp.MustCompile(`^` + antigravityDividerLine + `$`)
-	antigravityFooterBusyCueRe = regexp.MustCompile(`(?i)\besc to (?:cancel|interrupt)\b`)
-	antigravityQueuedCueRe     = regexp.MustCompile(`(?i)\bPress up to edit queued messages\b`)
-	antigravityAboveSpinnerRe  = regexp.MustCompile(`^[ \t]*(?:⣾|⣽|⣻|⢿|⡿|⣟|⣯|⣷|⠋|⠙|⠹|⠸|⠼|⠴|⠦|⠧|⠇|⠏)[ \t]+\S`)
+	antigravityShortcutsRe      = regexp.MustCompile(`\? for shortcuts\b`)
+	antigravityQueuedCueRe      = regexp.MustCompile(`(?i)\bPress up to edit queued messages\b`)
+	antigravityBodyQueuedRe     = regexp.MustCompile(`(?i)^[ \t\x{00a0}]*>[ \t\x{00a0}]*Press up to edit queued messages[ \t\x{00a0}]*$`)
+	antigravityBodyMenuOptionRe = regexp.MustCompile(`^[ \t\x{00a0}]*>[ \t\x{00a0}]*(?:\d+[.:][ \t]+\S|(?i:(?:yes|no|allow|deny|trust)\b))`)
+	antigravityModalChromeRe    = regexp.MustCompile(`^[ \t]*(?:[╭┌][─┬]+|[╰└][─┴]+|│[ \t]*[>❯][ \t]*(?:(?i:yes|no|allow)|\d+[.:]))`)
+	antigravityShellPromptRe    = regexp.MustCompile(`^(?:[^ \t\n]+@[^ \t\n]+:[^ \t\n]*[$#%][ \t]*|[ \t]*(?:[$%#]|❯)[ \t]*)$`)
+	antigravityDividerCtxRe     = regexp.MustCompile(`(?i)\bctx[ \t]+\d+%`)
+	antigravityAboveSpinnerRe   = regexp.MustCompile(`^[ \t\x{00a0}]*(?:⣾|⣽|⣻|⢿|⡿|⣟|⣯|⣷|⠋|⠙|⠹|⠸|⠼|⠴|⠦|⠧|⠇|⠏)(?:[ \t\x{00a0}]|$)`)
+	antigravityPickerHintRe     = regexp.MustCompile(`(?i)(?:↑↓[ \t]*navigate|enter[ \t]+(?:to[ \t]+)?confirm|esc[ \t]+(?:to[ \t]+)?(?:cancel|dismiss))`)
+	antigravityChoiceOptionRe   = regexp.MustCompile(`^[ \t│]*[>❯]?[ \t]*(?:\d+[.:][ \t]+\S|(?i:(?:yes|no|allow once|allow always|deny)\b))`)
 )
 
 type antigravityComposerParts struct {
@@ -154,111 +161,360 @@ type antigravityComposerParts struct {
 	footerLines []string
 }
 
-// parseAntigravityComposerFrame locates the bottom-most ruled Antigravity
+type antigravityFrameVerdict struct {
+	hasFrame     bool
+	parts        antigravityComposerParts
+	ready        bool
+	busy         bool
+	queued       bool
+	blockingMenu bool
+	hasAboveSpin bool
+}
+
+func isAntigravityDividerLine(line string) bool {
+	s := strings.TrimRight(strings.TrimSuffix(line, "\r"), " \t\u00a0")
+	lead := 0
+	for lead < len(s) && (s[lead] == ' ' || s[lead] == '\t') {
+		lead++
+	}
+	if lead > 4 {
+		return false
+	}
+	s = s[lead:]
+	if !strings.HasPrefix(s, "─") || strings.ContainsAny(s, "┬┼┴┌┐└┘╭╮╰╯│║═") {
+		return false
+	}
+	var dashes, leadDashes, trailDashes, nonDash int
+	inLead := true
+	for _, r := range s {
+		if r == '─' {
+			dashes++
+			if inLead {
+				leadDashes++
+			}
+			trailDashes++
+		} else {
+			inLead = false
+			trailDashes = 0
+			nonDash++
+		}
+	}
+	if leadDashes >= 5 && nonDash == 0 {
+		return true
+	}
+	if dashes >= 10 && nonDash <= 80 {
+		return true
+	}
+	return leadDashes >= 2 && trailDashes >= 2 && dashes >= 4 && nonDash <= 60
+}
+
+func antigravityDividerWidth(line string) int {
+	return utf8.RuneCountInString(strings.TrimRight(strings.TrimSuffix(line, "\r"), " \t\u00a0"))
+}
+
+// parseAntigravityComposerFrameLines locates the bottom-most ruled Antigravity
 // composer frame (top divider, '>' prompt body, bottom divider with optional
 // inline indicators like "ctx 42%", and 1..6 non-blank footer rows below it).
-func parseAntigravityComposerFrame(stripped string) (antigravityComposerParts, bool) {
-	lines := strings.Split(stripped, "\n")
-	for len(lines) > 0 && strings.TrimSpace(lines[len(lines)-1]) == "" {
-		lines = lines[:len(lines)-1]
-	}
+// Supports custom statusLine scripts that draw their own internal divider by
+// checking candidate bottom dividers from the tail upward.
+func parseAntigravityComposerFrameLines(lines []string) (antigravityComposerParts, bool) {
 	if len(lines) < 3 {
 		return antigravityComposerParts{}, false
 	}
 
-	botIdx := -1
+	var candidates []int
 	nonBlankBelow := 0
 	totalBelow := 0
 	for i := len(lines) - 1; i >= 0; i-- {
-		if antigravityDividerRe.MatchString(lines[i]) {
-			if nonBlankBelow == 0 {
-				return antigravityComposerParts{}, false
+		if isAntigravityDividerLine(lines[i]) {
+			if nonBlankBelow > 0 {
+				candidates = append(candidates, i)
+				if len(candidates) >= 3 {
+					break
+				}
 			}
-			botIdx = i
-			break
+			totalBelow++
+			continue
 		}
 		totalBelow++
 		if strings.TrimSpace(lines[i]) != "" {
 			nonBlankBelow++
 		}
-		if nonBlankBelow > 6 || totalBelow > 8 {
-			return antigravityComposerParts{}, false
-		}
-	}
-	if botIdx < 2 {
-		return antigravityComposerParts{}, false
-	}
-
-	topIdx := -1
-	minTop := botIdx - 40
-	if minTop < 0 {
-		minTop = 0
-	}
-	for i := botIdx - 1; i >= minTop; i-- {
-		if antigravityDividerRe.MatchString(lines[i]) {
-			topIdx = i
+		if nonBlankBelow > 8 || totalBelow > 10 {
 			break
 		}
 	}
-	if topIdx < 0 || topIdx+1 >= botIdx {
-		return antigravityComposerParts{}, false
-	}
-	if !strings.HasPrefix(strings.TrimLeft(lines[topIdx+1], " \t"), ">") {
-		return antigravityComposerParts{}, false
-	}
 
-	return antigravityComposerParts{
-		topIdx:      topIdx,
-		botIdx:      botIdx,
-		lines:       lines,
-		bodyLines:   lines[topIdx+1 : botIdx],
-		footerLines: lines[botIdx+1:],
-	}, true
+	for _, botIdx := range candidates {
+		if botIdx < 2 {
+			continue
+		}
+		topIdx := -1
+		minTop := botIdx - 40
+		if minTop < 0 {
+			minTop = 0
+		}
+		for i := botIdx - 1; i >= minTop; i-- {
+			if isAntigravityDividerLine(lines[i]) {
+				topIdx = i
+				break
+			}
+		}
+		if topIdx < 0 || topIdx+1 >= botIdx {
+			continue
+		}
+		if !strings.HasPrefix(strings.TrimLeft(lines[topIdx+1], " \t\u00a0"), ">") {
+			continue
+		}
+		footerLines := lines[botIdx+1:]
+		nonBlankFooter := 0
+		for _, fl := range footerLines {
+			if strings.TrimSpace(fl) != "" && !isAntigravityDividerLine(fl) {
+				nonBlankFooter++
+			}
+		}
+		if nonBlankFooter == 0 || nonBlankFooter > 6 {
+			continue
+		}
+		return antigravityComposerParts{
+			topIdx:      topIdx,
+			botIdx:      botIdx,
+			lines:       lines,
+			bodyLines:   lines[topIdx+1 : botIdx],
+			footerLines: footerLines,
+		}, true
+	}
+	return antigravityComposerParts{}, false
 }
 
-func antigravityMenuInFooter(footerLines []string) bool {
+func antigravityExtractBody(bodyLines []string) string {
+	if len(bodyLines) == 0 {
+		return ""
+	}
+	first := strings.TrimLeft(bodyLines[0], " \t\u00a0")
+	first = strings.TrimPrefix(first, ">")
+	first = strings.TrimLeft(first, " \t\u00a0")
+	if len(bodyLines) == 1 {
+		return strings.TrimSpace(first)
+	}
+	parts := make([]string, 0, len(bodyLines))
+	parts = append(parts, strings.TrimRight(first, " \t\r"))
+	for _, l := range bodyLines[1:] {
+		parts = append(parts, strings.TrimRight(l, " \t\r"))
+	}
+	return strings.TrimSpace(strings.Join(parts, "\n"))
+}
+
+func antigravityFooterHasMenuOrModal(footerLines []string) bool {
 	seen := 0
+	choices := 0
+	hasHint := false
 	for _, line := range footerLines {
 		if strings.TrimSpace(line) == "" {
 			continue
 		}
-		if antigravityMenuRow.MatchString(line) {
+		if antigravityMenuRow.MatchString(line) || antigravityModalChromeRe.MatchString(line) {
 			return true
 		}
-		if seen++; seen >= 6 {
-			return false
+		if antigravityChoiceOptionRe.MatchString(line) {
+			choices++
 		}
+		if antigravityPickerHintRe.MatchString(line) {
+			hasHint = true
+		}
+		if seen++; seen >= 8 {
+			break
+		}
+	}
+	return hasHint && choices >= 2
+}
+
+func antigravityIsRuledSelectionPicker(parts antigravityComposerParts, footerText string) bool {
+	if len(parts.bodyLines) == 0 || !antigravityBodyMenuOptionRe.MatchString(parts.bodyLines[0]) {
+		return false
+	}
+	choices := 0
+	for _, line := range parts.bodyLines {
+		if antigravityChoiceOptionRe.MatchString(line) {
+			choices++
+		}
+	}
+	return choices >= 2 || antigravityPickerHintRe.MatchString(footerText)
+}
+
+func antigravityFooterLooksLikeShellExit(footerLines []string) bool {
+	for i := len(footerLines) - 1; i >= 0; i-- {
+		trimmed := strings.TrimSpace(footerLines[i])
+		if trimmed == "" {
+			continue
+		}
+		return antigravityShellPromptRe.MatchString(footerLines[i])
 	}
 	return false
 }
 
-// antigravityHasAboveSpinner reports whether a live Antigravity spinner line
-// sits immediately above topIdx (allowing trailing tip/tree sub-rows such as
-// "└ Tip: ..." and at most one blank padding row directly above the top rule).
-func antigravityHasAboveSpinner(lines []string, topIdx int) bool {
-	i := topIdx - 1
-	blankSkipped := 0
-	for i >= 0 && strings.TrimSpace(lines[i]) == "" && blankSkipped < 2 {
-		i--
-		blankSkipped++
-	}
-	subRows := 0
-	for i >= 0 && subRows < 4 {
-		trimmed := strings.TrimSpace(lines[i])
-		if trimmed == "" {
-			return false
+func antigravityPickerInTail(lines []string) bool {
+	choices := 0
+	hasHint := false
+	for _, line := range lines {
+		if antigravityChoiceOptionRe.MatchString(line) {
+			choices++
 		}
-		if antigravityAboveSpinnerRe.MatchString(lines[i]) {
+		if antigravityPickerHintRe.MatchString(line) {
+			hasHint = true
+		}
+	}
+	return hasHint && choices >= 2
+}
+
+// antigravityHasAboveSpinner reports whether a live Antigravity spinner line
+// sits immediately above topIdx, walking across blank padding (up to 2 rows),
+// tree sub-rows ("└", "├", "│"), and indented wrapped continuation/output rows
+// up to 15 lines above topIdx, stopping at dividers or column-0 non-spinner text.
+func antigravityHasAboveSpinner(lines []string, topIdx int) bool {
+	minIdx := topIdx - 15
+	if minIdx < 0 {
+		minIdx = 0
+	}
+	blankStreak := 0
+	for i := topIdx - 1; i >= minIdx; i-- {
+		line := lines[i]
+		trimmed := strings.TrimSpace(line)
+		if trimmed == "" {
+			blankStreak++
+			if blankStreak > 2 {
+				return false
+			}
+			continue
+		}
+		blankStreak = 0
+		if antigravityAboveSpinnerRe.MatchString(line) {
 			return true
 		}
-		if strings.HasPrefix(trimmed, "└") || strings.HasPrefix(trimmed, "├") || strings.HasPrefix(trimmed, "│") {
-			i--
-			subRows++
+		if isAntigravityDividerLine(line) {
+			return false
+		}
+		if strings.HasPrefix(trimmed, "└") || strings.HasPrefix(trimmed, "├") || strings.HasPrefix(trimmed, "│") ||
+			strings.HasPrefix(line, " ") || strings.HasPrefix(line, "\t") {
 			continue
 		}
 		return false
 	}
 	return false
+}
+
+// classifyAntigravityFrame parses the bounded tail of an ANSI-stripped
+// Antigravity pane once and produces unified menu, busy, queued, and ready
+// verdicts shared by HasPrompt, GetStatus, ClassifySubstate, and hasAgyLiveBusy.
+func classifyAntigravityFrame(stripped string) antigravityFrameVerdict {
+	lines := strings.Split(stripped, "\n")
+	for len(lines) > 0 && strings.TrimSpace(lines[len(lines)-1]) == "" {
+		lines = lines[:len(lines)-1]
+	}
+	if len(lines) == 0 {
+		return antigravityFrameVerdict{}
+	}
+	if len(lines) > 80 {
+		lines = lines[len(lines)-80:]
+	}
+
+	parts, hasFrame := parseAntigravityComposerFrameLines(lines)
+	if !hasFrame {
+		tail25 := lines
+		if len(tail25) > 25 {
+			tail25 = tail25[len(tail25)-25:]
+		}
+		tail15 := tail25
+		if len(tail15) > 15 {
+			tail15 = tail15[len(tail15)-15:]
+		}
+		tail25Text := strings.Join(tail25, "\n")
+		tail15Text := strings.Join(tail15, "\n")
+		if antigravityMenuRow.MatchString(tail25Text) || hasOpenInteractiveMenu(tail15Text) || antigravityPickerInTail(tail15) {
+			return antigravityFrameVerdict{blockingMenu: true}
+		}
+		tail7 := tail15
+		if len(tail7) > 7 {
+			tail7 = tail7[len(tail7)-7:]
+		}
+		busy := agyBusyFooterRe.MatchString(strings.Join(tail7, "\n"))
+		if !busy {
+			_, _, busy = findSpinnerInContent(tail15Text, agySpinnerChars)
+		}
+		return antigravityFrameVerdict{busy: busy}
+	}
+
+	footerText := strings.Join(parts.footerLines, "\n")
+	if antigravityFooterHasMenuOrModal(parts.footerLines) ||
+		hasOpenInteractiveMenu(footerText) ||
+		antigravityIsRuledSelectionPicker(parts, footerText) {
+		return antigravityFrameVerdict{
+			hasFrame:     true,
+			parts:        parts,
+			blockingMenu: true,
+		}
+	}
+
+	queued := (len(parts.bodyLines) > 0 && antigravityBodyQueuedRe.MatchString(parts.bodyLines[0])) ||
+		antigravityQueuedCueRe.MatchString(footerText)
+	busyFooter := agyBusyFooterRe.MatchString(footerText)
+	hasShortcuts := antigravityShortcutsRe.MatchString(footerText)
+	hasAboveSpin := antigravityHasAboveSpinner(parts.lines, parts.topIdx)
+
+	if queued || busyFooter {
+		return antigravityFrameVerdict{
+			hasFrame:     true,
+			parts:        parts,
+			busy:         true,
+			queued:       queued,
+			hasAboveSpin: hasAboveSpin,
+		}
+	}
+
+	if hasShortcuts {
+		return antigravityFrameVerdict{
+			hasFrame:     true,
+			parts:        parts,
+			ready:        true,
+			hasAboveSpin: hasAboveSpin,
+		}
+	}
+
+	// Custom statusLine replacing "? for shortcuts": rely on above-composer
+	// spinner for live busy and require full-width composer structure to avoid
+	// matching short markdown horizontal rules or post-exit shell prompts.
+	if hasAboveSpin {
+		return antigravityFrameVerdict{
+			hasFrame:     true,
+			parts:        parts,
+			busy:         true,
+			hasAboveSpin: true,
+		}
+	}
+
+	if antigravityFooterLooksLikeShellExit(parts.footerLines) ||
+		(len(parts.bodyLines) > 0 && antigravityBodyMenuOptionRe.MatchString(parts.bodyLines[0])) {
+		return antigravityFrameVerdict{hasFrame: true, parts: parts}
+	}
+
+	topLine := parts.lines[parts.topIdx]
+	botLine := parts.lines[parts.botIdx]
+	topW := antigravityDividerWidth(topLine)
+	botW := antigravityDividerWidth(botLine)
+	if topW < 20 || botW < 20 {
+		return antigravityFrameVerdict{hasFrame: true, parts: parts}
+	}
+	bodyText := antigravityExtractBody(parts.bodyLines)
+	hasDividerIndicator := antigravityDividerCtxRe.MatchString(topLine) || antigravityDividerCtxRe.MatchString(botLine)
+	if bodyText != "" && !hasDividerIndicator {
+		return antigravityFrameVerdict{hasFrame: true, parts: parts}
+	}
+
+	return antigravityFrameVerdict{
+		hasFrame: true,
+		parts:    parts,
+		ready:    true,
+	}
 }
 
 // antigravityComposerReady reports whether stripped shows a ready Antigravity
@@ -267,67 +523,23 @@ func antigravityHasAboveSpinner(lines []string, topIdx int) bool {
 // status bars, and custom statusLine scripts (stack_with_default=false) that
 // replace "? for shortcuts" entirely.
 func antigravityComposerReady(stripped string) bool {
-	if antigravityBusy.MatchString(stripped) || antigravityQueued.MatchString(stripped) || antigravityMenuAfterFooter(stripped) {
-		return false
-	}
-	if antigravityPrompt.MatchString(stripped) {
-		return true
-	}
-	p, ok := parseAntigravityComposerFrame(stripped)
-	if !ok {
-		return false
-	}
-	if antigravityMenuInFooter(p.footerLines) || hasOpenInteractiveMenu(stripped) {
-		return false
-	}
-	footer := strings.Join(p.footerLines, "\n")
-	body := strings.Join(p.bodyLines, "\n")
-	if antigravityFooterBusyCueRe.MatchString(footer) ||
-		antigravityQueuedCueRe.MatchString(footer) ||
-		antigravityQueuedCueRe.MatchString(body) {
-		return false
-	}
-	if antigravityHasAboveSpinner(p.lines, p.topIdx) {
-		return false
-	}
-	return true
+	return classifyAntigravityFrame(stripped).ready
 }
 
-// antigravityMenuAfterFooter rejects a matched ready footer when a menu row
-// follows it. Inline redraw can leave an old composer and its footer visible
-// above a sign-in, workspace-trust or first-run menu, and those rows fit in
-// the footer tail; typing into them (Enter selects the highlighted row) can
-// grant workspace trust.
-func antigravityMenuAfterFooter(content string) bool {
-	if p, ok := parseAntigravityComposerFrame(content); ok && antigravityMenuInFooter(p.footerLines) {
-		return true
+// AntigravityMenuOpen reports whether content (raw or ANSI-stripped) shows an
+// open Antigravity onboarding, trust, login, or approval/selection menu.
+func AntigravityMenuOpen(content string) bool {
+	return classifyAntigravityFrame(StripANSI(content)).blockingMenu
+}
+
+// AntigravityComposerBody returns the normalized text inside Antigravity's
+// visible composer box and whether a non-menu composer frame is visible.
+func AntigravityComposerBody(stripped string) (string, bool) {
+	f := classifyAntigravityFrame(stripped)
+	if !f.hasFrame || f.blockingMenu {
+		return "", false
 	}
-	// The last footer is the live one; an earlier mention may be a quoted
-	// transcript line above a stale composer.
-	idx := strings.LastIndex(content, "? for shortcuts")
-	if idx < 0 {
-		return false
-	}
-	rest := content[idx:]
-	if nl := strings.IndexByte(rest, '\n'); nl >= 0 {
-		rest = rest[nl+1:]
-	} else {
-		return false
-	}
-	seen := 0
-	for _, line := range strings.Split(rest, "\n") {
-		if strings.TrimSpace(line) == "" {
-			continue
-		}
-		if antigravityMenuRow.MatchString(line) {
-			return true
-		}
-		if seen++; seen >= 6 {
-			// The ready footer allows a toast or status rows, not a menu.
-			return false
-		}
-	}
-	return false
+	return antigravityExtractBody(f.parts.bodyLines), true
 }
 
 func (d *PromptDetector) hasOMPPrompt(content string) bool {

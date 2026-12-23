@@ -385,8 +385,8 @@ func (o *Observer) hasComposer() bool {
 // composer holding unsent bytes. A Claude pane keeps the whole-pane fallback
 // the verification loop has always used for its own unsent-marker check.
 func (o *Observer) composerHolds(raw string) bool {
-	_, visible := ComposerDraft(raw, tmux.StripANSI)
-	if (visible || o.ClaudeLike) && ComposerPasteMarkerCount(raw, tmux.StripANSI) > o.baselineMarkers {
+	draft, visible := ComposerDraft(raw, tmux.StripANSI)
+	if ((visible && draft != ComposerFrameUnreadable) || o.ClaudeLike) && ComposerPasteMarkerCount(raw, tmux.StripANSI) > o.baselineMarkers {
 		return true
 	}
 	content := tmux.StripANSI(raw)

@@ -9153,7 +9153,7 @@ func (h *Home) renderSessionItem(
 			showYolo = true
 		}
 	} else if session.IsAntigravityTool(instTool) {
-		if opts := inst.GetAgyOptions(); opts != nil {
+		if opts := rowFields.AgyOptions(); opts != nil {
 			showYolo = opts.DangerousMode
 		} else if cfg, _ := session.LoadUserConfig(); cfg != nil && cfg.EffectiveAntigravitySettings().DangerousMode {
 			showYolo = true

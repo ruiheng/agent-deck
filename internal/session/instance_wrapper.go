@@ -787,6 +787,9 @@ func (i *Instance) loadCustomPatternsFromConfig() {
 	if toolDef := GetToolDef(i.Tool); toolDef != nil {
 		i.tmuxSession.SetDetectPatterns(i.Tool, toolDef.DetectPatterns)
 	}
+	if IsAntigravityCompatible(i.Tool) {
+		i.tmuxSession.SetCompatibleTool("antigravity")
+	}
 }
 
 // noteObservedRuntimeLocked records a DetectTool result without changing Tool.

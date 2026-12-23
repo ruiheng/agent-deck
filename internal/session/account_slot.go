@@ -30,7 +30,7 @@ func (i *Instance) InheritAccount() {
 	if i.Account == "" {
 		return
 	}
-	switch i.accountTool() {
+	switch CanonicalToolName(i.accountTool()) {
 	case "antigravity":
 		i.Account = inheritedAntigravityAccount(i.Account)
 	case "shell":
@@ -76,7 +76,7 @@ func (i *Instance) antigravityAccountLocked() string {
 // writes, as well as before starting an already registered session.
 func (i *Instance) ValidateAccount() error {
 	tool := i.accountTool()
-	if tool == "antigravity" {
+	if IsAntigravityTool(tool) {
 		return ValidateAccountSlot(i.antigravityAccount(), tool)
 	}
 	return ValidateAccountSlot(i.Account, tool)
@@ -108,7 +108,7 @@ func ValidateAccountSlot(account, tool string) error {
 	if tool == "deepseek" && config.GetProfileDeepSeekConfigDir(account) == "" {
 		return fmt.Errorf("account %q has no DeepSeek config_dir", account)
 	}
-	if tool == "antigravity" && config.GetProfileAntigravityDataDir(account) == "" {
+	if IsAntigravityTool(tool) && config.GetProfileAntigravityDataDir(account) == "" {
 		return fmt.Errorf("account %q has no Antigravity data_dir", account)
 	}
 	return nil

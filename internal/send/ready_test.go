@@ -74,6 +74,39 @@ func TestWaitForAgentReady_AntigravityCompatible(t *testing.T) {
 	}
 }
 
+func TestWaitForAgentReady_AntigravityRefusesOpenMenuImmediately(t *testing.T) {
+	mock := &mockReadyChecker{
+		statuses: []string{"active", "waiting"},
+		pane:     "Trust this folder?\n> Yes\n  No\n",
+	}
+	err := WaitForAgentReady(mock, "antigravity", 5*time.Second, PromptGates{
+		AntigravityComposer: true,
+		RefuseOpenMenu:      true,
+	})
+	if !errors.Is(err, ErrMenuOpen) {
+		t.Fatalf("expected ErrMenuOpen on Antigravity trust menu, got %v", err)
+	}
+}
+
+func TestAntigravityComposerDraftAndOutcomeHolds(t *testing.T) {
+	emptyPane := "────────────────────────────────────────\n> \n─────────────────────────── ctx 42% ──\n? for shortcuts   Gemini\n"
+	if draft, visible := AntigravityComposerDraft(emptyPane, tmux.StripANSI); !visible || draft != "" {
+		t.Fatalf("empty Antigravity composer = (%q, %v), want (\"\", true)", draft, visible)
+	}
+	draftPane := "────────────────────────────────────────\n> draft in progress\n─────────────────────────── ctx 42% ──\n? for shortcuts   Gemini\n"
+	if draft, visible := AntigravityComposerDraft(draftPane, tmux.StripANSI); !visible || draft != "draft in progress" {
+		t.Fatalf("draft Antigravity composer = (%q, %v), want (\"draft in progress\", true)", draft, visible)
+	}
+
+	// Submitted multi-line paste in Antigravity scrollback above an empty '>' composer
+	// must NOT trip Observer.composerHolds via ComposerFrameUnreadable fallback.
+	obs := NewObserver("antigravity", "line1\nline2\nline3\nline4", PaneCapture{Raw: emptyPane, OK: true})
+	submittedPane := "  [Pasted text #1 +4 lines]\n\n" + emptyPane
+	if obs.composerHolds(submittedPane) {
+		t.Fatal("Observer.composerHolds false-positived on submitted Antigravity paste marker")
+	}
+}
+
 // Cursor can be interactive while GetStatus still returns "starting" during
 // the tmux startup window (no activity-timestamp change → no prompt re-check).
 func TestWaitForAgentReady_StartingWithCursorPrompt(t *testing.T) {

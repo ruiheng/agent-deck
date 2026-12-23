@@ -13,21 +13,10 @@ var agySpinnerChars = []string{
 	"⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏",
 }
 
-// agyBusyFooterRe matches Antigravity CLI's bottom status footer while running.
-var agyBusyFooterRe = regexp.MustCompile(`(?im)^[ \t]*esc to (?:cancel|interrupt)(?:[ \t]{2,}\S.*|[ \t]*$)`)
-
-// agyComposerIsIdle reports whether Antigravity's live composer is waiting for
-// input (default "? for shortcuts" footer, opt-in divider/footer indicators, or
-// a custom statusLine replacing the default footer) without an active busy,
-// queued, spinner, or onboarding menu cue.
-func agyComposerIsIdle(stripped string) bool {
-	return antigravityComposerReady(stripped)
-}
-
-func agyHasBlockingMenu(stripped string) bool {
-	return hasOpenInteractiveMenu(stripped) ||
-		antigravityMenuRow.MatchString(strings.Join(lastNLines(stripped, 25), "\n"))
-}
+// agyBusyFooterRe matches Antigravity CLI's bottom status footer while running:
+// either a leading "esc to cancel/interrupt" cue or a parenthesized
+// "(Esc to cancel)" / "(esc to interrupt)" status token.
+var agyBusyFooterRe = regexp.MustCompile(`(?im)(?:^[ \t]*esc to (?:cancel|interrupt)(?:[ \t]{2,}\S.*|[ \t]*$)|(?:^|[ \t·])\(esc to (?:cancel|interrupt)\)(?:[ \t·]|$))`)
 
 // agyLiveSpinnerContent drops spinner scanning when Antigravity's live
 // composer or an interactive/onboarding menu proves the turn is waiting.
@@ -36,35 +25,26 @@ func agyHasBlockingMenu(stripped string) bool {
 // below the composer never produce false active status.
 func agyLiveSpinnerContent(content string) string {
 	stripped := StripANSI(content)
-	if agyComposerIsIdle(stripped) || agyHasBlockingMenu(stripped) {
+	f := classifyAntigravityFrame(stripped)
+	if f.ready || f.blockingMenu {
 		return ""
 	}
-	if p, ok := parseAntigravityComposerFrame(stripped); ok {
-		start := p.topIdx - 15
+	if f.hasFrame {
+		start := f.parts.topIdx - 15
 		if start < 0 {
 			start = 0
 		}
-		return strings.Join(p.lines[start:p.topIdx], "\n")
+		return strings.Join(f.parts.lines[start:f.parts.topIdx], "\n")
 	}
-	return strings.Join(lastNLines(content, 15), "\n")
+	return strings.Join(lastNLines(stripped, 15), "\n")
 }
 
 // hasAgyLiveBusy reports whether a captured pane shows Antigravity CLI actively
 // running a turn (live `esc to cancel` footer, queued input, or spinner above
 // the composer / in recent pane).
 func hasAgyLiveBusy(content string) bool {
-	stripped := StripANSI(content)
-	if agyHasBlockingMenu(stripped) || agyComposerIsIdle(stripped) {
-		return false
-	}
-	if antigravityBusy.MatchString(stripped) || antigravityQueued.MatchString(stripped) {
-		return true
-	}
-	if !antigravityMenuAfterFooter(stripped) && agyBusyFooterRe.MatchString(strings.Join(lastNLines(stripped, 7), "\n")) {
-		return true
-	}
-	_, _, found := findSpinnerInContent(agyLiveSpinnerContent(stripped), agySpinnerChars)
-	return found
+	f := classifyAntigravityFrame(StripANSI(content))
+	return !f.blockingMenu && (f.busy || f.queued)
 }
 
 // AgyForegroundBusySince captures the pane at most once per bgWorkCacheTTL (or

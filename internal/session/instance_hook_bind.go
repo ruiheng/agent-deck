@@ -130,7 +130,7 @@ func (i *Instance) UpdateHookStatus(status *HookStatus) {
 	// data, so the bind is rejected — but previously the running/waiting status
 	// it carried had already been written here and stuck, flipping this
 	// instance's status. See the candidate_has_no_conversation_data branch.
-	prevHookStatus, prevHookEvent, prevHookLastUpdate := i.hookStatus, i.hookEvent, i.hookLastUpdate
+	prevHookStatus, prevHookEvent, prevHookLastUpdate, prevHookReceivedAt := i.hookStatus, i.hookEvent, i.hookLastUpdate, i.hookReceivedAt
 	prevStartedGen, prevCompletedGen := i.codexStartedGeneration, i.codexCompletedGeneration
 	prevStartedSID, prevCompletedSID := i.codexStartedSessionID, i.codexCompletedSessionID
 	// rejected tracks whether this event was rolled back by restoreHook below.
@@ -140,7 +140,7 @@ func (i *Instance) UpdateHookStatus(status *HookStatus) {
 	prevInvalidatingGen := i.codexInvalidatingGeneration
 	restoreHook := func() {
 		rejected = true
-		i.hookStatus, i.hookEvent, i.hookLastUpdate = prevHookStatus, prevHookEvent, prevHookLastUpdate
+		i.hookStatus, i.hookEvent, i.hookLastUpdate, i.hookReceivedAt = prevHookStatus, prevHookEvent, prevHookLastUpdate, prevHookReceivedAt
 		i.codexStartedGeneration, i.codexCompletedGeneration = prevStartedGen, prevCompletedGen
 		i.codexStartedSessionID, i.codexCompletedSessionID = prevStartedSID, prevCompletedSID
 		i.codexInvalidatingGeneration = prevInvalidatingGen
@@ -166,6 +166,7 @@ func (i *Instance) UpdateHookStatus(status *HookStatus) {
 	i.hookStatus = status.Status
 	i.hookEvent = status.Event
 	i.hookLastUpdate = status.UpdatedAt
+	i.hookReceivedAt = status.ReceivedAt
 	i.setCodexGenerationEvidence(status)
 
 	// Permission-type events are always attention-needed, even if the user
@@ -442,14 +443,15 @@ func (i *Instance) UpdateHookStatus(status *HookStatus) {
 		// Do not clobber an existing bound AntigravitySessionID or pane
 		// ANTIGRAVITY_SESSION_ID with an unbacked hook session_id (e.g. a
 		// synthetic or placeholder hook payload).
+		dataDir := antigravityDataDirFor(i.antigravityAccountLocked(), i.antigravityProfile(), true)
 		unbacked := false
 		if existing := strings.TrimSpace(i.AntigravitySessionID); existing != "" && existing != validID {
-			if !antigravityConversationExistsOnDisk(validID) {
+			if !antigravityConversationExistsInDir(dataDir, validID) {
 				unbacked = true
 			}
 		} else if i.tmuxSession != nil && i.tmuxSession.Exists() {
 			if envID, err := i.tmuxSession.GetEnvironment("ANTIGRAVITY_SESSION_ID"); err == nil {
-				if envID = antigravityValidConversationID(envID); envID != "" && envID != validID && !antigravityConversationExistsOnDisk(validID) {
+				if envID = antigravityValidConversationID(envID); envID != "" && envID != validID && !antigravityConversationExistsInDir(dataDir, validID) {
 					unbacked = true
 				}
 			}
@@ -743,6 +745,7 @@ func (i *Instance) clearHookStatus(keepCleanExit bool) (kept bool) {
 	i.noteAgentActivityLocked(i.hookLastUpdate)
 	i.hookStatus = ""
 	i.hookLastUpdate = time.Time{}
+	i.hookReceivedAt = time.Time{}
 	i.mu.Unlock()
 	// Flush BEFORE removing the file below, bypassing the write throttle —
 	// this evidence has no other way to survive. Outside i.mu: the SQLite
@@ -1139,11 +1142,13 @@ func (i *Instance) SyncSessionIDsFromTmux() {
 
 	if id, err := i.tmuxSession.GetEnvironment("ANTIGRAVITY_SESSION_ID"); err == nil {
 		if validID := antigravityValidConversationID(id); validID != "" {
+			i.mu.Lock()
 			i.AntigravitySessionID = validID
 			i.antigravitySessionCleared = false
 			if i.AntigravityDetectedAt.IsZero() {
 				i.AntigravityDetectedAt = time.Now()
 			}
+			i.mu.Unlock()
 		}
 	}
 

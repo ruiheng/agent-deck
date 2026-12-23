@@ -985,8 +985,26 @@ func (s *Session) hasBusyIndicator(content string) bool {
 	if s.kimiApprovalOutranksBusy(content) {
 		return false
 	}
+	if s.agyMenuOutranksBusy(content) {
+		return false
+	}
 	// Always use spinner movement detection regardless of resolvedPatterns
 	return s.hasBusyIndicatorResolved(content)
+}
+
+func (s *Session) isAntigravityTool() bool {
+	if s.compatibleTool == "antigravity" || s.compatibleTool == "agy" {
+		return true
+	}
+	tool := inferToolFromSessionFields(s.detectedTool, s.customToolName, s.launchCommand())
+	return tool == "antigravity" || tool == "agy"
+}
+
+func (s *Session) agyMenuOutranksBusy(content string) bool {
+	if !s.isAntigravityTool() {
+		return false
+	}
+	return classifyAntigravityFrame(StripANSI(content)).blockingMenu
 }
 
 // isClaudeTool reports whether this session is running Claude Code, used to gate
@@ -1292,7 +1310,8 @@ func (s *Session) hasBusyIndicatorResolved(content string) bool {
 	if tool == "pi" {
 		spinnerContent = piLiveSpinnerContent(content, spinnerChars)
 	}
-	if tool == "antigravity" || tool == "agy" {
+	isAgy := s.isAntigravityTool()
+	if isAgy {
 		spinnerContent = agyLiveSpinnerContent(content)
 	}
 	char, spinnerLine, found := findSpinnerInContent(spinnerContent, spinnerChars)
@@ -1300,6 +1319,18 @@ func (s *Session) hasBusyIndicatorResolved(content string) bool {
 	// Get or create spinner tracker
 	s.ensureStateTrackerLocked()
 	tracker := s.stateTracker.spinnerTracker
+
+	if isAgy {
+		f := classifyAntigravityFrame(StripANSI(content))
+		if f.blockingMenu {
+			return false
+		}
+		if f.busy || f.queued {
+			tracker.MarkBusy()
+			logging.Aggregate(logging.CompStatus, "busy_agy_frame")
+			return true
+		}
+	}
 
 	if strings.EqualFold(tool, "codex") && codexLiveStatusLine(content) {
 		tracker.MarkBusy()
@@ -1403,6 +1434,16 @@ func (s *Session) hasPromptIndicator(content string) bool {
 	patterns := s.resolvedPatterns
 	if patterns == nil {
 		patterns = defaultResolvedPatternsForTool(tool)
+	}
+
+	if s.isAntigravityTool() {
+		f := classifyAntigravityFrame(StripANSI(content))
+		if f.busy || f.queued {
+			return false
+		}
+		if f.ready || f.blockingMenu {
+			return true
+		}
 	}
 
 	// Configured prompt patterns are checked first so custom tool definitions and
@@ -1661,6 +1702,7 @@ func (s *Session) InheritQuietProbeState(prev *Session) {
 	bgWork, bgBlocked, bgBusy := prev.bgWork, prev.bgWorkBlocked, prev.bgWorkForegroundBusy
 	bgCheckedAt, bgActivity := prev.bgWorkCheckedAt, prev.bgWorkPaneActivity
 	lastBG, lastBGBlocked := prev.lastBackgroundWork, prev.lastBackgroundBlocked
+	agyBusy, agyCheckedAt, agyActivity := prev.agyBusy, prev.agyBusyCheckedAt, prev.agyBusyPaneActivity
 	detTool, detAt := prev.detectedTool, prev.toolDetectedAt
 	prev.mu.Unlock()
 
@@ -1685,6 +1727,9 @@ func (s *Session) InheritQuietProbeState(prev *Session) {
 		s.bgWork, s.bgWorkBlocked, s.bgWorkForegroundBusy = bgWork, bgBlocked, bgBusy
 		s.bgWorkCheckedAt, s.bgWorkPaneActivity = bgCheckedAt, bgActivity
 		s.lastBackgroundWork, s.lastBackgroundBlocked = lastBG, lastBGBlocked
+	}
+	if s.agyBusyCheckedAt.IsZero() && !agyCheckedAt.IsZero() {
+		s.agyBusy, s.agyBusyCheckedAt, s.agyBusyPaneActivity = agyBusy, agyCheckedAt, agyActivity
 	}
 	if s.detectedTool == "" && detTool != "" {
 		s.detectedTool, s.toolDetectedAt = detTool, detAt

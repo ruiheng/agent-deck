@@ -152,6 +152,14 @@ func transcriptRoots() []string {
 	}
 	add(workerScratchDirRoot())
 	add(GetAgyDataDir())
+	add(antigravityDataDir())
+	if cfg, _ := LoadUserConfig(); cfg != nil {
+		add(cfg.Antigravity.DataDir)
+		add(cfg.Agy.DataDir)
+		for name := range cfg.Profiles {
+			add(cfg.GetProfileAntigravityDataDir(name))
+		}
+	}
 	return roots
 }
 

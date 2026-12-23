@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestDetectToolFromCommand_Agy(t *testing.T) {
@@ -325,6 +326,137 @@ func TestAntigravityComposerWithUsageIndicatorsAndCustomStatusLine(t *testing.T)
 			wantPrompt: false,
 			wantBusy:   false,
 		},
+		{
+			name: "busy with custom statusLine and wrapped Tip continuation row above composer",
+			pane: "⡿  Running command... 5s\n" +
+				"└ Tip: Use /skills to browse and manage\n" +
+				"  agent skills in your workspace.\n" +
+				"────────────────────────────────────────\n" +
+				"> \n" +
+				"─────────────────────────── ctx 42% ──\n" +
+				"  agent-deck   main   Gemini 4 Neon\n",
+			wantFrame:  FrameActive,
+			wantPrompt: false,
+			wantBusy:   true,
+		},
+		{
+			name: "markdown rules and blockquote must not read as idle custom statusLine composer",
+			pane: "──────────────\n" +
+				"> Note: this migration requires downtime.\n" +
+				"──────────────\n" +
+				"Step 1: back up the database.\n",
+			wantFrame:  FrameUnknown,
+			wantPrompt: false,
+			wantBusy:   false,
+		},
+		{
+			name: "rounded modal dialog below stale shortcuts composer must not read ready",
+			pane: "────────────────────────────────────────────────────────────\n" +
+				">\n" +
+				"───────────────────────────────────────────────── ctx 42% ──\n" +
+				"? for shortcuts                                auto · Gemini\n" +
+				"╭──────────────────────────╮\n" +
+				"│ Allow command?           │\n" +
+				"│ > Yes                    │\n" +
+				"│   No                     │\n" +
+				"╰──────────────────────────╯\n",
+			wantFrame:  FrameWaiting,
+			wantPrompt: false,
+			wantBusy:   false,
+		},
+		{
+			name: "post-exit shell prompt below old custom statusLine composer must not read ready",
+			pane: "────────────────────────────────────────────────────────────\n" +
+				"> \n" +
+				"───────────────────────────────────────────────── ctx 42% ──\n" +
+				"  agent-deck   main   Gemini 4 Neon   42%\n" +
+				"Error: connection reset by peer\n" +
+				"user@host:~/project$\n",
+			wantFrame:  FrameUnknown,
+			wantPrompt: false,
+			wantBusy:   false,
+		},
+		{
+			name: "ruled approval picker must not read ready",
+			pane: "────────────────────────────────────────────────────────────\n" +
+				"> 1. Allow once\n" +
+				"  2. Allow always\n" +
+				"  3. Deny\n" +
+				"────────────────────────────────────────────────────────────\n" +
+				"↑↓ navigate · enter confirm · esc cancel\n",
+			wantFrame:  FrameWaiting,
+			wantPrompt: false,
+			wantBusy:   false,
+		},
+		{
+			name: "stale busy footer above trust menu must stay waiting not active",
+			pane: "────────────────────────────────────────\n" +
+				">\n" +
+				"────────────────────────────────────────\n" +
+				"esc to cancel\n" +
+				"Trust this folder?\n" +
+				"> Yes\n" +
+				"  No\n",
+			wantFrame:  FrameWaiting,
+			wantPrompt: false,
+			wantBusy:   false,
+		},
+		{
+			name: "prose mentioning rendering mode above live busy composer must stay busy",
+			pane: "● Editing internal/tmux/detector.go\n" +
+				"  Fixed rendering mode detection in status scanner.\n" +
+				"⡿  Running command... 12s\n" +
+				"└ Tip: Use /skills to browse and manage agent skills.\n" +
+				"────────────────────────────────────────────────────────────\n" +
+				">\n" +
+				"───────────────────────────────────────────────── ctx 42% ──\n" +
+				"esc to cancel                                  auto · Gemini\n",
+			wantFrame:  FrameActive,
+			wantPrompt: false,
+			wantBusy:   true,
+		},
+		{
+			name: "custom statusLine with internal horizontal divider and Braille widget stays idle",
+			pane: "────────────────────────────────────────────────────────────\n" +
+				"> \n" +
+				"───────────────────────────────────────────────── ctx 42% ──\n" +
+				"  agent-deck   main   Gemini 4 Neon   42%\n" +
+				"────────────────────────────────────────────────────────────\n" +
+				"  ⠋ quota 82% (3h)   $1.20\n",
+			wantFrame:  FrameWaiting,
+			wantPrompt: true,
+			wantBusy:   false,
+		},
+		{
+			name: "narrow divider with multiple indicators and NBSP before prompt",
+			pane: "────────────────────────────────\n" +
+				"\u00a0> \n" +
+				"── ctx 100% · 82%(3h) · $1.20 ──\n" +
+				"? for shortcuts   Gemini\n",
+			wantFrame:  FrameWaiting,
+			wantPrompt: true,
+			wantBusy:   false,
+		},
+		{
+			name: "custom statusLine mentioning esc to cancel mid-line stays idle",
+			pane: "────────────────────────────────────────────────────────────\n" +
+				"> \n" +
+				"───────────────────────────────────────────────── ctx 42% ──\n" +
+				"  agent-deck   fix/esc to cancel-bug   Gemini 4 Neon\n",
+			wantFrame:  FrameWaiting,
+			wantPrompt: true,
+			wantBusy:   false,
+		},
+		{
+			name: "draft containing menu phrase inside composer does not trigger blocking menu",
+			pane: "────────────────────────────────────────────────────────────\n" +
+				"> please explain Enter to confirm behavior\n" +
+				"───────────────────────────────────────────────── ctx 42% ──\n" +
+				"? for shortcuts                                auto · Gemini\n",
+			wantFrame:  FrameWaiting,
+			wantPrompt: true,
+			wantBusy:   false,
+		},
 	}
 
 	for _, tool := range []string{"antigravity", "agy"} {
@@ -342,5 +474,52 @@ func TestAntigravityComposerWithUsageIndicatorsAndCustomStatusLine(t *testing.T)
 				}
 			})
 		}
+	}
+}
+
+func TestAntigravitySubstateMenuSpinnerAndQuietInherit(t *testing.T) {
+	// Fallback agyLiveSpinnerContent must strip ANSI so leading SGR codes don't hide spinners.
+	ansiSpinner := "\x1b[38;5;32m⣾ Running build...\x1b[39m\n"
+	gotSpin := agyLiveSpinnerContent(ansiSpinner)
+	if strings.Contains(gotSpin, "\x1b[") {
+		t.Fatalf("agyLiveSpinnerContent fallback leaked ANSI: %q", gotSpin)
+	}
+	if _, _, found := findSpinnerInContent(gotSpin, agySpinnerChars); !found {
+		t.Fatalf("findSpinnerInContent missed stripped ANSI spinner: %q", gotSpin)
+	}
+
+	// Substate and CompletedTurnAtIdlePrompt for Antigravity.
+	d := NewPromptDetector("antigravity")
+	idlePane := "────────────────────────────────────────\n> \n─────────────────────────── ctx 42% ──\n? for shortcuts   Gemini\n"
+	busyPane := "────────────────────────────────────────\n> \n─────────────────────────── ctx 42% ──\nesc to cancel     Gemini\n"
+	menuPane := "────────────────────────────────────────\n> 1. Allow once\n  2. Deny\n────────────────────────────────────────\n↑↓ navigate · enter confirm · esc cancel\n"
+
+	if got := d.ClassifySubstate(idlePane); got != SubstateIdleAtEmptyPrompt {
+		t.Errorf("ClassifySubstate(idle) = %s, want idle-at-empty-prompt", got)
+	}
+	if got := d.ClassifySubstate(busyPane); got != SubstateRunning {
+		t.Errorf("ClassifySubstate(busy) = %s, want running", got)
+	}
+	if got := d.ClassifySubstate(menuPane); got != SubstateInteractiveMenu {
+		t.Errorf("ClassifySubstate(menu) = %s, want interactive-menu", got)
+	}
+	if !AntigravityMenuOpen(menuPane) || AntigravityMenuOpen(idlePane) {
+		t.Errorf("AntigravityMenuOpen mismatch: menu=%v idle=%v", AntigravityMenuOpen(menuPane), AntigravityMenuOpen(idlePane))
+	}
+	if !d.CompletedTurnAtIdlePrompt(idlePane) || !d.CompletedTurnAtIdlePrompt(menuPane) || d.CompletedTurnAtIdlePrompt(busyPane) {
+		t.Errorf("CompletedTurnAtIdlePrompt mismatch: idle=%v menu=%v busy=%v",
+			d.CompletedTurnAtIdlePrompt(idlePane), d.CompletedTurnAtIdlePrompt(menuPane), d.CompletedTurnAtIdlePrompt(busyPane))
+	}
+
+	// InheritQuietProbeState must carry over agyBusy cache fields.
+	prev := &Session{Name: "agentdeck_agy_quiet"}
+	prev.agyBusy = true
+	prev.agyBusyCheckedAt = time.Unix(1700000123, 0)
+	prev.agyBusyPaneActivity = 1700000123
+	next := &Session{Name: "agentdeck_agy_quiet"}
+	next.InheritQuietProbeState(prev)
+	if !next.agyBusy || !next.agyBusyCheckedAt.Equal(prev.agyBusyCheckedAt) || next.agyBusyPaneActivity != 1700000123 {
+		t.Fatalf("InheritQuietProbeState did not copy agyBusy state: busy=%v at=%v act=%d",
+			next.agyBusy, next.agyBusyCheckedAt, next.agyBusyPaneActivity)
 	}
 }
