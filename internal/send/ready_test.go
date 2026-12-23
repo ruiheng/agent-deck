@@ -45,6 +45,21 @@ func TestWaitForAgentReady_AntigravityCompatible(t *testing.T) {
 	}{
 		{"trust menu", "Trust this folder?\n> Yes\n  No", false},
 		{"composer", "────────────────\n>\n────────────────\n? for shortcuts\n", true},
+		{
+			"composer with context usage indicator on bottom divider",
+			"────────────────────────────────────────\n> \n─────────────────────────── ctx 42% ──\n? for shortcuts    auto · Orchestrator · 82%(3h)\n",
+			true,
+		},
+		{
+			"composer with custom statusLine replacing default footer",
+			"────────────────────────────────────────\n> \n─────────────────────────── ctx 42% ──\n  agent-deck  main  Gemini 4 Neon  42%\n",
+			true,
+		},
+		{
+			"stale custom-statusLine composer above trust menu",
+			"────────────────────────────────────────\n> \n─────────────────────────── ctx 42% ──\n  agent-deck  Gemini 4 Neon\nTrust this folder?\n> Yes\n  No\n",
+			false,
+		},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			mock := &mockReadyChecker{statuses: []string{"active", "waiting"}, pane: tt.pane}

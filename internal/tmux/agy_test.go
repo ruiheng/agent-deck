@@ -2,6 +2,7 @@ package tmux
 
 import (
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -172,5 +173,174 @@ func TestAgyLiveStatus_ScrollbackSpinnerAndTallMenuGuards(t *testing.T) {
 	}
 	if got := agyLiveSpinnerContent(tallMenuPane); got != "" {
 		t.Fatalf("agyLiveSpinnerContent(tallMenuPane) = %q, want empty", got)
+	}
+}
+
+func TestAntigravityComposerWithUsageIndicatorsAndCustomStatusLine(t *testing.T) {
+	tests := []struct {
+		name       string
+		pane       string
+		wantFrame  FrameVerdict
+		wantPrompt bool
+		wantBusy   bool
+	}{
+		{
+			name: "live capture ANSI busy with all 3 usageIndicators (context + quota + reset)",
+			pane: "⣻ \x1b[38;5;246mRun\x1b[38;5;32mning \x1b[38;5;246mcommand... 3s\x1b[39m\n" +
+				"\x1b[38;5;246m└ Tip: Use /skills to browse and manage agent skills.\x1b[39m\n" +
+				"\x1b[38;5;23m" + strings.Repeat("─", 80) + "\n" +
+				"\x1b[38;5;32m>\x1b[39m\n" +
+				"\x1b[38;5;23m" + strings.Repeat("─", 69) + "\x1b[38;5;246m ctx \x1b[38;5;166m73%\x1b[38;5;246m \x1b[38;5;23m──\n" +
+				"\x1b[38;5;246mesc to cancel\x1b[39m                               \x1b[38;5;166mauto\x1b[38;5;246m · Gemini Neon · high · \x1b[38;5;166m▃ 25%(1d)\n",
+			wantFrame:  FrameActive,
+			wantPrompt: false,
+			wantBusy:   true,
+		},
+		{
+			name: "live capture ANSI idle with all 3 usageIndicators (context + quota + reset)",
+			pane: "▸ Thought for 13.0s\n\n" +
+				"  Done.\n\n" +
+				"\x1b[38;5;23m" + strings.Repeat("─", 80) + "\n" +
+				"\x1b[38;5;32m>\x1b[39m\n" +
+				"\x1b[38;5;23m" + strings.Repeat("─", 69) + "\x1b[38;5;246m ctx \x1b[38;5;166m73%\x1b[38;5;246m \x1b[38;5;23m──\n" +
+				"\x1b[38;5;246m? for shortcuts\x1b[39m                             \x1b[38;5;166mauto\x1b[38;5;246m · Gemini Neon · high · \x1b[38;5;166m▃ 25%(1d)\n",
+			wantFrame:  FrameWaiting,
+			wantPrompt: true,
+			wantBusy:   false,
+		},
+		{
+			name: "idle with context indicator on bottom divider (trailing rule)",
+			pane: "────────────────────────────────────────────────────────────\n" +
+				"> \n" +
+				"───────────────────────────────────────────────── ctx 42% ──\n" +
+				"? for shortcuts                auto · Orchestrator (Carbon) · 82%(3h)\n",
+			wantFrame:  FrameWaiting,
+			wantPrompt: true,
+			wantBusy:   false,
+		},
+		{
+			name: "idle with context indicator on bottom divider (no trailing rule)",
+			pane: "────────────────────────────────────────────────────────────\n" +
+				"> \n" +
+				"─────────────────────────────────────────────────── ctx 42%\n" +
+				"? for shortcuts                                auto · Gemini 4 Neon\n",
+			wantFrame:  FrameWaiting,
+			wantPrompt: true,
+			wantBusy:   false,
+		},
+		{
+			name: "idle with wrapped footer (? for shortcuts on second row)",
+			pane: "────────────────────────────────────────\n" +
+				"> \n" +
+				"─────────────────────────── ctx 68% ──\n" +
+				"auto · Orchestrator (Carbon) · 82%(3h)\n" +
+				"? for shortcuts\n",
+			wantFrame:  FrameWaiting,
+			wantPrompt: true,
+			wantBusy:   false,
+		},
+		{
+			name: "idle with stacked custom statusLine (5 rows below shortcuts)",
+			pane: "────────────────────────────────────────────────────────────\n" +
+				"> \n" +
+				"───────────────────────────────────────────────── ctx 42% ──\n" +
+				"? for shortcuts                auto · Orchestrator (Carbon) · 82%(3h)\n" +
+				"  agent-deck   feat/v1.16.46   Gemini 4 Neon   42%\n" +
+				"  82% (3h)   $1.20\n" +
+				"  mcp: 2 ready   skills: 5\n" +
+				"  Toast: settings saved\n",
+			wantFrame:  FrameWaiting,
+			wantPrompt: true,
+			wantBusy:   false,
+		},
+		{
+			name: "idle with custom statusLine replacing default (no ? for shortcuts, Braille widget in bar)",
+			pane: "▸ Thought for 2s, 110 tokens\n\n" +
+				"  All checks passed.\n\n" +
+				"────────────────────────────────────────────────────────────\n" +
+				"> \n" +
+				"───────────────────────────────────────────────── ctx 42% ──\n" +
+				"  agent-deck   feat/v1.16.46   Gemini 4 Neon   ⣿⣶ 42%\n" +
+				"  ⠋ quota 82% (3h)   $1.20\n",
+			wantFrame:  FrameWaiting,
+			wantPrompt: true,
+			wantBusy:   false,
+		},
+		{
+			name: "idle with custom statusLine and trailing blank tmux rows",
+			pane: "────────────────────────────────────────────────────────────\n" +
+				"> \n" +
+				"───────────────────────────────────────────────── ctx 42% ──\n" +
+				"  agent-deck   feat/v1.16.46   Gemini 4 Neon   42%\n" +
+				strings.Repeat("   \n", 15),
+			wantFrame:  FrameWaiting,
+			wantPrompt: true,
+			wantBusy:   false,
+		},
+		{
+			name: "busy with context indicator on bottom divider and esc to cancel",
+			pane: "⡿  Running command...\n" +
+				"└ Tip: Use /feedback to share your experience with the team.\n" +
+				"────────────────────────────────────────────────────────────\n" +
+				"> \n" +
+				"───────────────────────────────────────────────── ctx 42% ──\n" +
+				"esc to cancel                  auto · Orchestrator (Carbon) · 82%(3h)\n",
+			wantFrame:  FrameActive,
+			wantPrompt: false,
+			wantBusy:   true,
+		},
+		{
+			name: "busy with custom statusLine hiding esc to cancel (live spinner above composer)",
+			pane: "● Explored 3 files\n" +
+				"⡿  Running command...\n" +
+				"└ Tip: Use /feedback to share your experience with the team.\n" +
+				"────────────────────────────────────────────────────────────\n" +
+				"> \n" +
+				"───────────────────────────────────────────────── ctx 42% ──\n" +
+				"  agent-deck   feat/v1.16.46   Gemini 4 Neon   42%\n",
+			wantFrame:  FrameActive,
+			wantPrompt: false,
+			wantBusy:   true,
+		},
+		{
+			name: "busy queued message with context indicator on bottom divider",
+			pane: "────────────────────────────────────────────────────────────\n" +
+				"> Press up to edit queued messages\n" +
+				"───────────────────────────────────────────────── ctx 42% ──\n" +
+				"? for shortcuts                auto · Orchestrator (Carbon) · 82%(3h)\n",
+			wantFrame:  FrameActive,
+			wantPrompt: false,
+			wantBusy:   true,
+		},
+		{
+			name: "stale composer with custom statusLine above trust menu must not read ready",
+			pane: "────────────────────────────────────────────────────────────\n" +
+				"> \n" +
+				"───────────────────────────────────────────────── ctx 42% ──\n" +
+				"  agent-deck   Gemini 4 Neon\n" +
+				"Trust this folder?\n" +
+				"> Yes\n" +
+				"  No\n",
+			wantFrame:  FrameWaiting,
+			wantPrompt: false,
+			wantBusy:   false,
+		},
+	}
+
+	for _, tool := range []string{"antigravity", "agy"} {
+		d := NewPromptDetector(tool)
+		for _, tc := range tests {
+			t.Run(tool+"/"+tc.name, func(t *testing.T) {
+				if got := ClassifyPaneFrame(tool, tc.pane); got != tc.wantFrame {
+					t.Errorf("ClassifyPaneFrame = %s, want %s", got, tc.wantFrame)
+				}
+				if got := d.HasPrompt(tc.pane); got != tc.wantPrompt {
+					t.Errorf("HasPrompt = %v, want %v", got, tc.wantPrompt)
+				}
+				if got := hasAgyLiveBusy(tc.pane); got != tc.wantBusy {
+					t.Errorf("hasAgyLiveBusy = %v, want %v", got, tc.wantBusy)
+				}
+			})
+		}
 	}
 }

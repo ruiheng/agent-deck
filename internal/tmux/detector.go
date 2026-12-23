@@ -56,11 +56,7 @@ func (d *PromptDetector) HasPrompt(content string) bool {
 		return d.hasGeminiPrompt(content)
 
 	case "antigravity", "agy":
-		content = StripANSI(content)
-		return antigravityPrompt.MatchString(content) &&
-			!antigravityBusy.MatchString(content) &&
-			!antigravityQueued.MatchString(content) &&
-			!antigravityMenuAfterFooter(content)
+		return antigravityComposerReady(StripANSI(content))
 
 	case "codex":
 		// Codex/OpenAI CLI patterns.
@@ -104,18 +100,24 @@ func (d *PromptDetector) HasPrompt(content string) bool {
 // footer at the end of the pane: inline mode can leave old frames in view.
 // A bare '>' also appears in transcripts and onboarding menus.
 const (
-	antigravityComposerTop   = `(?m)^[ \t]*─{5,}[ \t]*\n`
-	antigravityComposerBody  = `[ \t]*>[^\n]*(?:\n[ \t]*(?:[^─ \t\n][^\n]*)?)*\n`
-	antigravityComposerBot   = `[ \t]*─{5,}[ \t]*\n`
-	antigravityComposerFrame = antigravityComposerTop + antigravityComposerBody + antigravityComposerBot + `[^\n]*`
-	// Allow a toast or extra status rows, but not enough lines for a newer
-	// composer to have replaced the matched one.
-	antigravityFooterEnd = `[^\n]*(?:\n[^\n]*){0,3}(?:\n[ \t]*)*\z`
-	// Same bounded tail, refusing any line starting with a horizontal rule so a
-	// stale composer cannot match across a newer composer frame below it.
-	antigravityNoRuleFooterEnd = `[^\n]*(?:\n[ \t]*(?:[^─\n][^\n]*)?){0,3}(?:\n[ \t]*)*\z`
-	antigravityReadyFooter     = antigravityComposerFrame + `\? for shortcuts\b` + antigravityFooterEnd
-	antigravityBusyFooter      = antigravityComposerFrame + `(?i:\besc to (?:cancel|interrupt)\b)` + antigravityFooterEnd
+	// Antigravity draws horizontal composer dividers made of box-drawing '─'
+	// (U+2500). When opt-in usageIndicators (e.g. "context" -> "ctx 42%") or
+	// badges are enabled, the bottom (or top) divider carries indicator text
+	// alongside the rule, e.g. "─────────────── ctx 42% ──" or
+	// "─────────────── ctx 42%".
+	antigravityDividerLine  = `[ \t]*(?:─{5,}[^\n]*|─+[^\n]*─{5,}[^\n]*)`
+	antigravityComposerTop  = `(?m)^` + antigravityDividerLine + `\n`
+	antigravityComposerBody = `[ \t]*>[^\n]*(?:\n[ \t]*(?:[^─ \t\n][^\n]*)?)*\n`
+	antigravityComposerBot  = antigravityDividerLine + `\n`
+	// Bounded footer rows below the bottom divider, refusing any line starting
+	// with '─' so a stale composer cannot match across a newer composer frame
+	// below it. Allow up to 6 rows before/after the cue so extra indicators,
+	// wrapped footers, stacked custom statusLine rows, and toasts still match.
+	antigravityFooterPrefix    = `(?:[ \t]*[^─\n][^\n]*\n|[ \t]*\n){0,5}[^\n]*`
+	antigravityNoRuleFooterEnd = `[^\n]*(?:\n[ \t]*(?:[^─\n][^\n]*)?){0,6}(?:\n[ \t]*)*\z`
+	antigravityComposerFrame   = antigravityComposerTop + antigravityComposerBody + antigravityComposerBot + antigravityFooterPrefix
+	antigravityReadyFooter     = antigravityComposerFrame + `\? for shortcuts\b` + antigravityNoRuleFooterEnd
+	antigravityBusyFooter      = antigravityComposerFrame + `(?i:\besc to (?:cancel|interrupt)\b)` + antigravityNoRuleFooterEnd
 	// When a turn is running with follow-up input queued, Antigravity renders
 	// "Press up to edit queued messages" in the composer placeholder or in the
 	// footer below the composer, even while "? for shortcuts" stays visible in
@@ -126,7 +128,7 @@ const (
 		antigravityComposerBot +
 		`[^\n]*` + antigravityNoRuleFooterEnd
 	antigravityQueuedFooter = antigravityComposerTop + antigravityComposerBody + antigravityComposerBot +
-		`(?:[ \t]*[^─\n][^\n]*\n|[ \t]*\n){0,3}[^\n]*(?i:\bPress up to edit queued messages\b)` +
+		antigravityFooterPrefix + `(?i:\bPress up to edit queued messages\b)` +
 		antigravityNoRuleFooterEnd
 	antigravityQueuedBusy = `(?:` + antigravityQueuedComposer + `|` + antigravityQueuedFooter + `)`
 )
@@ -137,7 +139,159 @@ var (
 	antigravityQueued = regexp.MustCompile(antigravityQueuedBusy)
 	// antigravityMenuRow matches a sign-in, workspace-trust or first-run row.
 	antigravityMenuRow = regexp.MustCompile(`(?i)(?:Trust this folder\?|Do you trust the contents of this project\?|Select login method:|\d+\. Google OAuth\b|(?:Choose|Select) (?:your |a )?(?:colou?r scheme|rendering mode)|Rendering mode\b)`)
+
+	antigravityDividerRe       = regexp.MustCompile(`^` + antigravityDividerLine + `$`)
+	antigravityFooterBusyCueRe = regexp.MustCompile(`(?i)\besc to (?:cancel|interrupt)\b`)
+	antigravityQueuedCueRe     = regexp.MustCompile(`(?i)\bPress up to edit queued messages\b`)
+	antigravityAboveSpinnerRe  = regexp.MustCompile(`^[ \t]*(?:⣾|⣽|⣻|⢿|⡿|⣟|⣯|⣷|⠋|⠙|⠹|⠸|⠼|⠴|⠦|⠧|⠇|⠏)[ \t]+\S`)
 )
+
+type antigravityComposerParts struct {
+	topIdx      int
+	botIdx      int
+	lines       []string
+	bodyLines   []string
+	footerLines []string
+}
+
+// parseAntigravityComposerFrame locates the bottom-most ruled Antigravity
+// composer frame (top divider, '>' prompt body, bottom divider with optional
+// inline indicators like "ctx 42%", and 1..6 non-blank footer rows below it).
+func parseAntigravityComposerFrame(stripped string) (antigravityComposerParts, bool) {
+	lines := strings.Split(stripped, "\n")
+	for len(lines) > 0 && strings.TrimSpace(lines[len(lines)-1]) == "" {
+		lines = lines[:len(lines)-1]
+	}
+	if len(lines) < 3 {
+		return antigravityComposerParts{}, false
+	}
+
+	botIdx := -1
+	nonBlankBelow := 0
+	totalBelow := 0
+	for i := len(lines) - 1; i >= 0; i-- {
+		if antigravityDividerRe.MatchString(lines[i]) {
+			if nonBlankBelow == 0 {
+				return antigravityComposerParts{}, false
+			}
+			botIdx = i
+			break
+		}
+		totalBelow++
+		if strings.TrimSpace(lines[i]) != "" {
+			nonBlankBelow++
+		}
+		if nonBlankBelow > 6 || totalBelow > 8 {
+			return antigravityComposerParts{}, false
+		}
+	}
+	if botIdx < 2 {
+		return antigravityComposerParts{}, false
+	}
+
+	topIdx := -1
+	minTop := botIdx - 40
+	if minTop < 0 {
+		minTop = 0
+	}
+	for i := botIdx - 1; i >= minTop; i-- {
+		if antigravityDividerRe.MatchString(lines[i]) {
+			topIdx = i
+			break
+		}
+	}
+	if topIdx < 0 || topIdx+1 >= botIdx {
+		return antigravityComposerParts{}, false
+	}
+	if !strings.HasPrefix(strings.TrimLeft(lines[topIdx+1], " \t"), ">") {
+		return antigravityComposerParts{}, false
+	}
+
+	return antigravityComposerParts{
+		topIdx:      topIdx,
+		botIdx:      botIdx,
+		lines:       lines,
+		bodyLines:   lines[topIdx+1 : botIdx],
+		footerLines: lines[botIdx+1:],
+	}, true
+}
+
+func antigravityMenuInFooter(footerLines []string) bool {
+	seen := 0
+	for _, line := range footerLines {
+		if strings.TrimSpace(line) == "" {
+			continue
+		}
+		if antigravityMenuRow.MatchString(line) {
+			return true
+		}
+		if seen++; seen >= 6 {
+			return false
+		}
+	}
+	return false
+}
+
+// antigravityHasAboveSpinner reports whether a live Antigravity spinner line
+// sits immediately above topIdx (allowing trailing tip/tree sub-rows such as
+// "└ Tip: ..." and at most one blank padding row directly above the top rule).
+func antigravityHasAboveSpinner(lines []string, topIdx int) bool {
+	i := topIdx - 1
+	blankSkipped := 0
+	for i >= 0 && strings.TrimSpace(lines[i]) == "" && blankSkipped < 2 {
+		i--
+		blankSkipped++
+	}
+	subRows := 0
+	for i >= 0 && subRows < 4 {
+		trimmed := strings.TrimSpace(lines[i])
+		if trimmed == "" {
+			return false
+		}
+		if antigravityAboveSpinnerRe.MatchString(lines[i]) {
+			return true
+		}
+		if strings.HasPrefix(trimmed, "└") || strings.HasPrefix(trimmed, "├") || strings.HasPrefix(trimmed, "│") {
+			i--
+			subRows++
+			continue
+		}
+		return false
+	}
+	return false
+}
+
+// antigravityComposerReady reports whether stripped shows a ready Antigravity
+// composer waiting for input. It handles default footers ("? for shortcuts"),
+// opt-in divider/footer usageIndicators ("ctx 42%", quota/reset), stacked
+// status bars, and custom statusLine scripts (stack_with_default=false) that
+// replace "? for shortcuts" entirely.
+func antigravityComposerReady(stripped string) bool {
+	if antigravityBusy.MatchString(stripped) || antigravityQueued.MatchString(stripped) || antigravityMenuAfterFooter(stripped) {
+		return false
+	}
+	if antigravityPrompt.MatchString(stripped) {
+		return true
+	}
+	p, ok := parseAntigravityComposerFrame(stripped)
+	if !ok {
+		return false
+	}
+	if antigravityMenuInFooter(p.footerLines) || hasOpenInteractiveMenu(stripped) {
+		return false
+	}
+	footer := strings.Join(p.footerLines, "\n")
+	body := strings.Join(p.bodyLines, "\n")
+	if antigravityFooterBusyCueRe.MatchString(footer) ||
+		antigravityQueuedCueRe.MatchString(footer) ||
+		antigravityQueuedCueRe.MatchString(body) {
+		return false
+	}
+	if antigravityHasAboveSpinner(p.lines, p.topIdx) {
+		return false
+	}
+	return true
+}
 
 // antigravityMenuAfterFooter rejects a matched ready footer when a menu row
 // follows it. Inline redraw can leave an old composer and its footer visible
@@ -145,6 +299,9 @@ var (
 // the footer tail; typing into them (Enter selects the highlighted row) can
 // grant workspace trust.
 func antigravityMenuAfterFooter(content string) bool {
+	if p, ok := parseAntigravityComposerFrame(content); ok && antigravityMenuInFooter(p.footerLines) {
+		return true
+	}
 	// The last footer is the live one; an earlier mention may be a quoted
 	// transcript line above a stale composer.
 	idx := strings.LastIndex(content, "? for shortcuts")
@@ -165,7 +322,7 @@ func antigravityMenuAfterFooter(content string) bool {
 		if antigravityMenuRow.MatchString(line) {
 			return true
 		}
-		if seen++; seen >= 3 {
+		if seen++; seen >= 6 {
 			// The ready footer allows a toast or status rows, not a menu.
 			return false
 		}
